@@ -50,6 +50,25 @@ class RunRepoStateMachineTests(unittest.TestCase):
         row = self.repo.get_task_state(self.conn, 2)
         self.assertEqual(row["status"], "success")
 
+    def test_find_active_run_id_from_task_state(self) -> None:
+        now = datetime.now().isoformat(timespec="seconds")
+        cursor = self.conn.execute(
+            "INSERT INTO runs(task_id, started_at, status, stop_requested) VALUES(?, ?, ?, ?)",
+            (3, now, "running", 0),
+        )
+        run_id = int(cursor.lastrowid)
+        self.repo.upsert_task_state(self.conn, 3, "running", run_id, now)
+        self.conn.commit()
+
+        active = self.repo.find_active_run_id(self.conn, 3)
+        self.assertEqual(active, run_id)
+
+        self.repo.request_stop(self.conn, run_id)
+        self.conn.commit()
+        row = self.conn.execute("SELECT status, stop_requested FROM runs WHERE id = ?", (run_id,)).fetchone()
+        self.assertEqual(row["status"], "stopping")
+        self.assertEqual(row["stop_requested"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

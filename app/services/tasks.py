@@ -88,7 +88,7 @@ def manual_run_task(task_id: int) -> None:
 
 
 def request_stop(conn, task_id: int) -> None:
-    run_id = run_repo.find_running_run_id(conn, task_id)
+    run_id = run_repo.find_active_run_id(conn, task_id)
     if run_id is None:
         return
     run_repo.request_stop(conn, run_id)

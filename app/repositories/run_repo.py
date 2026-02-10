@@ -60,8 +60,37 @@ class RunRepository:
             return None
         return int(row["id"])
 
+    def find_active_run_id(self, conn, task_id: int) -> int | None:
+        task_state = self.get_task_state(conn, task_id)
+        if task_state and task_state.get("status") in ("running", "stopping") and task_state.get("last_run_id"):
+            return int(task_state["last_run_id"])
+
+        row = conn.execute(
+            """
+            SELECT id
+            FROM runs
+            WHERE task_id = ?
+              AND finished_at IS NULL
+              AND status IN ('running', 'stopping')
+            ORDER BY id DESC
+            LIMIT 1
+            """,
+            (task_id,),
+        ).fetchone()
+        if not row:
+            return None
+        return int(row["id"])
+
     def request_stop(self, conn, run_id: int) -> None:
-        conn.execute("UPDATE runs SET stop_requested = 1 WHERE id = ?", (run_id,))
+        conn.execute(
+            """
+            UPDATE runs
+            SET stop_requested = 1,
+                status = CASE WHEN status = 'running' THEN 'stopping' ELSE status END
+            WHERE id = ?
+            """,
+            (run_id,),
+        )
 
     def get_stop_requested(self, conn, run_id: int) -> bool:
         row = conn.execute("SELECT stop_requested FROM runs WHERE id = ?", (run_id,)).fetchone()
