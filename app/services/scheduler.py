@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from threading import Lock
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
@@ -9,20 +10,30 @@ from apscheduler.triggers.interval import IntervalTrigger
 from app.application.task_runner import execute_task_run, parse_keywords
 from app.config import get_config
 from app.db import get_db
+from app.repositories.run_repo import RunRepository
 from app.services.tasks import add_run, get_task
 
 config = get_config()
 scheduler = BackgroundScheduler()
 executor = ThreadPoolExecutor(max_workers=config.scheduler_max_workers)
+run_repo = RunRepository()
+ACTIVE_RUNS: set[int] = set()
+ACTIVE_RUNS_LOCK = Lock()
 
 
 def scheduler_start() -> None:
     if not scheduler.running:
         scheduler.start()
+    recover_orphan_runs()
 
 
 def scheduler_is_running() -> bool:
     return bool(scheduler.running)
+
+
+def is_run_active(run_id: int) -> bool:
+    with ACTIVE_RUNS_LOCK:
+        return run_id in ACTIVE_RUNS
 
 
 def scheduler_refresh() -> None:
@@ -75,7 +86,25 @@ def start_task(task_id: int, manual: bool = False) -> None:
 
 
 def run_task_execute(task_id: int, run_id: int) -> None:
-    execute_task_run(task_id, run_id)
+    with ACTIVE_RUNS_LOCK:
+        ACTIVE_RUNS.add(run_id)
+    try:
+        execute_task_run(task_id, run_id)
+    finally:
+        with ACTIVE_RUNS_LOCK:
+            ACTIVE_RUNS.discard(run_id)
+
+
+def recover_orphan_runs() -> None:
+    with get_db() as conn:
+        rows = run_repo.list_unfinished_active_runs(conn)
+        for row in rows:
+            run_repo.force_finish_if_unfinished(
+                conn,
+                run_id=int(row["id"]),
+                status="failed",
+                message="recovered after unexpected shutdown",
+            )
 
 
 def _parse_keywords(raw: str) -> list[str]:

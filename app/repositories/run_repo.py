@@ -51,6 +51,16 @@ class RunRepository:
             return None
         return int(row["task_id"])
 
+    def list_unfinished_active_runs(self, conn) -> list[dict]:
+        rows = conn.execute("""
+            SELECT id, task_id, status
+            FROM runs
+            WHERE finished_at IS NULL
+              AND status IN ('running', 'stopping')
+            ORDER BY id DESC
+            """).fetchall()
+        return [dict(row) for row in rows]
+
     def find_running_run_id(self, conn, task_id: int) -> int | None:
         row = conn.execute(
             "SELECT id FROM runs WHERE task_id = ? AND status = ? ORDER BY id DESC LIMIT 1",
@@ -91,6 +101,30 @@ class RunRepository:
             """,
             (run_id,),
         )
+
+    def force_finish_if_unfinished(
+        self,
+        conn,
+        run_id: int,
+        status: str,
+        message: str,
+    ) -> bool:
+        finished = datetime.now().isoformat(timespec="seconds")
+        cursor = conn.execute(
+            """
+            UPDATE runs
+            SET finished_at = ?, status = ?, message = ?
+            WHERE id = ? AND finished_at IS NULL
+            """,
+            (finished, status, message, run_id),
+        )
+        changed = cursor.rowcount > 0
+        if changed:
+            task_id = self.get_task_id_by_run(conn, run_id)
+            if task_id is not None:
+                self.upsert_task_state(conn, task_id, status, run_id, finished)
+        conn.commit()
+        return changed
 
     def get_stop_requested(self, conn, run_id: int) -> bool:
         row = conn.execute("SELECT stop_requested FROM runs WHERE id = ?", (run_id,)).fetchone()

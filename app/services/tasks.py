@@ -88,12 +88,17 @@ def manual_run_task(task_id: int) -> None:
 
 
 def request_stop(conn, task_id: int) -> None:
+    from app.services.scheduler import is_run_active
+
     run_id = run_repo.find_active_run_id(conn, task_id)
     if run_id is None:
         return
     run_repo.request_stop(conn, run_id)
     now = datetime.now().isoformat(timespec="seconds")
     run_repo.upsert_task_state(conn, task_id, "stopping", run_id, now)
+    # If process already restarted and this run is no longer executing, stop immediately.
+    if not is_run_active(run_id):
+        run_repo.force_finish_if_unfinished(conn, run_id, status="stopped", message="stop requested (no active worker)")
     conn.commit()
 
 
