@@ -1,6 +1,7 @@
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
@@ -23,50 +24,72 @@ class MainHealthTests(unittest.TestCase):
             self.assertEqual(resp.json().get("status"), "ready")
 
     def test_task_export_csv(self) -> None:
-        with get_db() as conn:
-            conn.execute(
-                """
-                INSERT INTO tasks(
-                    name, keyword, filter_condition, area_ids, time_option, search_type, info_type, notice_segment_type,
-                    page_size, download_dir, enabled, created_at, updated_at
-                ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    "t-export",
-                    "k1",
-                    1,
-                    "2703",
-                    4,
-                    1,
-                    "",
-                    "",
-                    30,
-                    "",
-                    1,
-                    "2026-01-01T00:00:00",
-                    "2026-01-01T00:00:00",
-                ),
-            )
-            task_id = int(conn.execute("SELECT id FROM tasks ORDER BY id DESC LIMIT 1").fetchone()["id"])
-            conn.execute(
-                """
-                INSERT INTO search_results(
-                    task_id, keyword, content_id, area_id, title,
-                    area_name, update_time, amount_unit, downloaded, updated_at
-                ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (task_id, "k1", f"cid-{task_id}", "2703", "t1", "a1", "2026-01-01", "100", 1, "2026-01-01T00:00:00"),
-            )
-            conn.commit()
+        task_id = None
+        task_name = f"t-export-{uuid4().hex[:8]}"
+        try:
+            with get_db() as conn:
+                conn.execute(
+                    """
+                    INSERT INTO tasks(
+                        name, keyword, filter_condition, area_ids, time_option, search_type,
+                        info_type, notice_segment_type,
+                        page_size, download_dir, enabled, created_at, updated_at
+                    ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        task_name,
+                        "k1",
+                        1,
+                        "2703",
+                        4,
+                        1,
+                        "",
+                        "",
+                        30,
+                        "",
+                        1,
+                        "2026-01-01T00:00:00",
+                        "2026-01-01T00:00:00",
+                    ),
+                )
+                task_id = int(conn.execute("SELECT id FROM tasks ORDER BY id DESC LIMIT 1").fetchone()["id"])
+                conn.execute(
+                    """
+                    INSERT INTO search_results(
+                        task_id, keyword, content_id, area_id, title,
+                        area_name, update_time, amount_unit, downloaded, updated_at
+                    ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        task_id,
+                        "k1",
+                        f"cid-{task_id}",
+                        "2703",
+                        "t1",
+                        "a1",
+                        "2026-01-01",
+                        "100",
+                        1,
+                        "2026-01-01T00:00:00",
+                    ),
+                )
+                conn.commit()
 
-        with TestClient(app) as client:
-            resp = client.get(f"/tasks/{task_id}/export.csv")
-            self.assertEqual(resp.status_code, 200)
-            self.assertIn("text/csv", resp.headers.get("content-type", ""))
-            self.assertIn("content_id", resp.text)
-            self.assertIn(f"cid-{task_id}", resp.text)
+            with TestClient(app) as client:
+                resp = client.get(f"/tasks/{task_id}/export.csv")
+                self.assertEqual(resp.status_code, 200)
+                self.assertIn("text/csv", resp.headers.get("content-type", ""))
+                self.assertIn("content_id", resp.text)
+                self.assertIn(f"cid-{task_id}", resp.text)
+        finally:
+            if task_id is not None:
+                with get_db() as conn:
+                    conn.execute("DELETE FROM search_results WHERE task_id = ?", (task_id,))
+                    conn.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
+                    conn.commit()
 
     def test_task_template_endpoints(self) -> None:
+        created_task_ids: set[int] = set()
         with TestClient(app) as client:
             list_resp = client.get("/task-templates")
             self.assertEqual(list_resp.status_code, 200)
@@ -75,7 +98,7 @@ class MainHealthTests(unittest.TestCase):
             template_id = items[0]["template_id"]
 
             with get_db() as conn:
-                before_count = int(conn.execute("SELECT COUNT(1) AS c FROM tasks").fetchone()["c"])
+                before_ids = {int(row["id"]) for row in conn.execute("SELECT id FROM tasks").fetchall()}
             create_resp = client.post(
                 f"/tasks/from-template/{template_id}",
                 data={"enabled": "true"},
@@ -83,7 +106,7 @@ class MainHealthTests(unittest.TestCase):
             )
             self.assertEqual(create_resp.status_code, 303)
             with get_db() as conn:
-                mid_count = int(conn.execute("SELECT COUNT(1) AS c FROM tasks").fetchone()["c"])
+                mid_ids = {int(row["id"]) for row in conn.execute("SELECT id FROM tasks").fetchall()}
 
             create_resp2 = client.post(
                 f"/tasks/from-template/{template_id}",
@@ -92,10 +115,18 @@ class MainHealthTests(unittest.TestCase):
             )
             self.assertEqual(create_resp2.status_code, 303)
             with get_db() as conn:
-                after_count = int(conn.execute("SELECT COUNT(1) AS c FROM tasks").fetchone()["c"])
+                after_ids = {int(row["id"]) for row in conn.execute("SELECT id FROM tasks").fetchall()}
 
-        self.assertIn(mid_count - before_count, (0, 1))
-        self.assertEqual(after_count, mid_count)
+            created_task_ids = after_ids - before_ids
+
+        self.assertIn(len(mid_ids - before_ids), (0, 1))
+        self.assertEqual(after_ids, mid_ids)
+
+        if created_task_ids:
+            with get_db() as conn:
+                for task_id in created_task_ids:
+                    conn.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
+                conn.commit()
 
     def test_files_access_token(self) -> None:
         init_db()

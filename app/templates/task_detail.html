@@ -1,172 +1,187 @@
 {% extends "base.html" %}
 
 {% block content %}
+{% if not task %}
 <section class="panel">
   <h2>Task Detail</h2>
-  {% if not task %}
-    <p>Task not found.</p>
-  {% else %}
-  <div class="detail">
-    <div><strong>Name:</strong> {{ task.name }}</div>
-    <div><strong>Keyword:</strong> {{ task.keyword }}</div>
-    <div><strong>Enabled:</strong> {{ 'Yes' if task.enabled else 'No' }}</div>
-    <div><strong>Status:</strong> <span id="task-status">{{ task.run_status or 'idle' }}</span></div>
-    <div><strong>Area IDs:</strong> {{ task.area_ids }}</div>
-    <div><strong>Time Option:</strong> {{ task.time_option }}</div>
-    <div><strong>Info Type:</strong> {{ task.info_type }}</div>
-    <div><strong>Notice Segment Type:</strong> {{ task.notice_segment_type }}</div>
-    <div><strong>Page Size:</strong> {{ task.page_size }}</div>
-    <div><strong>Download Dir:</strong> {{ task.download_dir or '' }}</div>
+  <p>Task not found.</p>
+</section>
+{% else %}
+<section class="panel">
+  <h2>Task Detail</h2>
+  <div class="inline" style="margin-bottom: 12px; gap: 8px;">
+    <button type="button" class="tab-btn" data-tab="detail">Detail</button>
+    <button type="button" class="tab-btn" data-tab="search">Search Results</button>
+    <button type="button" class="tab-btn" data-tab="runs">Run History</button>
   </div>
-  {% endif %}
-</section>
 
-{% if task %}
-<section class="panel">
-  <h2>Schedule</h2>
-  <form method="post" action="/tasks/{{ task.id }}/schedule" class="form-grid">
-    <label>Kind
-      <select name="kind">
-        <option value="cron" {% if task.kind == 'cron' %}selected{% endif %}>cron</option>
-        <option value="interval" {% if task.kind == 'interval' %}selected{% endif %}>interval</option>
-      </select>
-    </label>
-    <label>Cron Expr (min hour day month dow)
-      <input name="cron_expr" value="{{ task.cron_expr or '' }}" />
-    </label>
-    <label>Interval Seconds
-      <input name="interval_seconds" type="number" value="{{ task.interval_seconds or 0 }}" />
-    </label>
-    <label class="checkbox">
-      <input type="checkbox" name="enabled" {% if task.schedule_enabled %}checked{% endif %} /> Enabled
-    </label>
-    <button type="submit">Save</button>
-  </form>
-</section>
+  <div class="tab-panel" data-panel="detail">
+    <section class="panel" style="margin-top: 0;">
+      <div class="detail">
+        <div><strong>Name:</strong> {{ task.name }}</div>
+        <div><strong>Keyword:</strong> {{ task.keyword }}</div>
+        <div><strong>Enabled:</strong> {{ 'Yes' if task.enabled else 'No' }}</div>
+        <div><strong>Status:</strong> <span id="task-status">{{ task.run_status or 'idle' }}</span></div>
+        <div><strong>Area IDs:</strong> {{ task.area_ids }}</div>
+        <div><strong>Time Option:</strong> {{ task.time_option }}</div>
+        <div><strong>Info Type:</strong> {{ task.info_type }}</div>
+        <div><strong>Notice Segment Type:</strong> {{ task.notice_segment_type }}</div>
+        <div><strong>Page Size:</strong> {{ task.page_size }}</div>
+        <div><strong>Download Dir:</strong> {{ task.download_dir or '' }}</div>
+      </div>
+    </section>
 
-<section class="panel">
-  <h2>Actions</h2>
-  <div class="inline">
-    {% if task.run_status == 'running' or task.run_status == 'stopping' %}
-    <form method="post" action="/tasks/{{ task.id }}/stop" class="inline">
-      <button type="submit">Stop</button>
-    </form>
-    {% else %}
-    <form method="post" action="/tasks/{{ task.id }}/run" class="inline">
-      <button type="submit">Start</button>
-    </form>
-    {% endif %}
+    <section class="panel">
+      <h2>Schedule</h2>
+      <form method="post" action="/tasks/{{ task.id }}/schedule" class="form-grid">
+        <label>Kind
+          <select name="kind">
+            <option value="cron" {% if task.kind == 'cron' %}selected{% endif %}>cron</option>
+            <option value="interval" {% if task.kind == 'interval' %}selected{% endif %}>interval</option>
+          </select>
+        </label>
+        <label>Cron Expr (min hour day month dow)
+          <input name="cron_expr" value="{{ task.cron_expr or '' }}" />
+        </label>
+        <label>Interval Seconds
+          <input name="interval_seconds" type="number" value="{{ task.interval_seconds or 0 }}" />
+        </label>
+        <label class="checkbox">
+          <input type="checkbox" name="enabled" {% if task.schedule_enabled %}checked{% endif %} /> Enabled
+        </label>
+        <button type="submit">Save</button>
+      </form>
+    </section>
+
+    <section class="panel">
+      <h2>Actions</h2>
+      <div class="inline">
+        {% if task.run_status == 'running' or task.run_status == 'stopping' %}
+        <form method="post" action="/tasks/{{ task.id }}/stop" class="inline">
+          <button type="submit">Stop</button>
+        </form>
+        {% else %}
+        <form method="post" action="/tasks/{{ task.id }}/run" class="inline">
+          <button type="submit">Start</button>
+        </form>
+        {% endif %}
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Downloaded Items</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>项目编号</th>
+            <th>项目名称</th>
+            <th>区域</th>
+            <th>金额</th>
+            <th>附件清单</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in downloaded_items %}
+          <tr>
+            <td>{{ item.item_no }}</td>
+            <td>{{ item.title }}</td>
+            <td>{{ item.area_name }}</td>
+            <td>{{ item.amount_unit }}</td>
+            <td>
+              {% if item.attachments and item.attachments|length > 0 %}
+                {% for att in item.attachments %}
+                  <a href="#" class="attachment-link" data-file="{{ att.file_path }}" data-type="{{ att.file_type }}">{{ att.name }}</a>{% if not loop.last %}<span> | </span>{% endif %}
+                {% endfor %}
+              {% else %}
+                --
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
   </div>
-</section>
 
-<section class="panel">
-  <h2>Search Results</h2>
-  <table>
-    <thead>
-      <tr>
-        <th>Keyword</th>
-        <th>项目名称</th>
-        <th>区域</th>
-        <th>金额</th>
-        <th>更新时间</th>
-        <th>下载状态</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for row in search_results['items'] %}
-      <tr>
-        <td>{{ row.keyword }}</td>
-        <td>{{ row.title }}</td>
-        <td>{{ row.area_name }}</td>
-        <td>{{ row.amount_unit }}</td>
-        <td>{{ row.update_time }}</td>
-        <td>
-          {% if row.downloaded %}
-            <span class="badge success">已完成</span>
-          {% else %}
-            <span class="badge warn">未完成</span>
-          {% endif %}
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-  {% if search_results['total'] > search_results['page_size'] %}
-  <div class="inline" style="margin-top: 12px;">
-    {% set total_pages = (search_results['total'] // search_results['page_size']) + (1 if search_results['total'] % search_results['page_size'] else 0) %}
-    <span>Page {{ search_results['page'] }} / {{ total_pages }}</span>
-    {% if search_results['page'] > 1 %}
-      <a class="link" href="/tasks/{{ task.id }}?page={{ search_results['page'] - 1 }}">Prev</a>
-    {% endif %}
-    {% if search_results['page'] < total_pages %}
-      <a class="link" href="/tasks/{{ task.id }}?page={{ search_results['page'] + 1 }}">Next</a>
-    {% endif %}
+  <div class="tab-panel" data-panel="search" style="display:none;">
+    <section class="panel" style="margin-top: 0;">
+      <h2>Search Results</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Keyword</th>
+            <th>项目名称</th>
+            <th>区域</th>
+            <th>金额</th>
+            <th>更新时间</th>
+            <th>下载状态</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in search_results['items'] %}
+          <tr>
+            <td>{{ row.keyword }}</td>
+            <td>{{ row.title }}</td>
+            <td>{{ row.area_name }}</td>
+            <td>{{ row.amount_unit }}</td>
+            <td>{{ row.update_time }}</td>
+            <td>
+              {% if row.downloaded %}
+                <span class="badge success">已完成</span>
+              {% else %}
+                <span class="badge warn">未完成</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% if search_results['total'] > search_results['page_size'] %}
+      <div class="inline" style="margin-top: 12px;">
+        {% set total_pages = (search_results['total'] // search_results['page_size']) + (1 if search_results['total'] % search_results['page_size'] else 0) %}
+        <span>Page {{ search_results['page'] }} / {{ total_pages }}</span>
+        {% if search_results['page'] > 1 %}
+          <a class="link" href="/tasks/{{ task.id }}?page={{ search_results['page'] - 1 }}#search">Prev</a>
+        {% endif %}
+        {% if search_results['page'] < total_pages %}
+          <a class="link" href="/tasks/{{ task.id }}?page={{ search_results['page'] + 1 }}#search">Next</a>
+        {% endif %}
+      </div>
+      {% endif %}
+    </section>
   </div>
-  {% endif %}
-</section>
 
-<section class="panel">
-  <h2>Downloaded Items</h2>
-  <table>
-    <thead>
-      <tr>
-        <th>项目编号</th>
-        <th>项目名称</th>
-        <th>区域</th>
-        <th>金额</th>
-        <th>附件清单</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for item in downloaded_items %}
-      <tr>
-        <td>{{ item.item_no }}</td>
-        <td>{{ item.title }}</td>
-        <td>{{ item.area_name }}</td>
-        <td>{{ item.amount_unit }}</td>
-        <td>
-          {% if item.attachments and item.attachments|length > 0 %}
-            {% for att in item.attachments %}
-              <a href="#" class="attachment-link" data-file="{{ att.file_path }}" data-type="{{ att.file_type }}">{{ att.name }}</a>{% if not loop.last %}<span> | </span>{% endif %}
-            {% endfor %}
-          {% else %}
-            --
-          {% endif %}
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</section>
-
-<section class="panel">
-  <h2>Runs</h2>
-  <table>
-    <thead>
-      <tr>
-        <th>ID</th>
-        <th>Started</th>
-        <th>Finished</th>
-        <th>Status</th>
-        <th>New</th>
-        <th>Downloaded</th>
-        <th>Message</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for run in runs %}
-      <tr>
-        <td>{{ run.id }}</td>
-        <td>{{ run.started_at }}</td>
-        <td>{{ run.finished_at or '' }}</td>
-        <td>{{ run.status }}</td>
-        <td>{{ run.new_count }}</td>
-        <td>{{ run.downloaded_count }}</td>
-        <td>{{ run.message }}</td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
+  <div class="tab-panel" data-panel="runs" style="display:none;">
+    <section class="panel" style="margin-top: 0;">
+      <h2>Runs</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Started</th>
+            <th>Finished</th>
+            <th>Status</th>
+            <th>New</th>
+            <th>Downloaded</th>
+            <th>Message</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for run in runs %}
+          <tr>
+            <td>{{ run.id }}</td>
+            <td>{{ run.started_at }}</td>
+            <td>{{ run.finished_at or '' }}</td>
+            <td>{{ run.status }}</td>
+            <td>{{ run.new_count }}</td>
+            <td>{{ run.downloaded_count }}</td>
+            <td>{{ run.message }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+  </div>
 </section>
 
 <div class="el-dialog-mask" id="file-modal">
@@ -182,12 +197,39 @@
 <script>
   const taskId = "{{ task.id }}";
   let pollTimer = null;
+
+  const setActiveTab = (tabKey) => {
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      if (btn.dataset.tab === tabKey) {
+        btn.classList.add('active');
+      } else {
+        btn.classList.remove('active');
+      }
+    });
+    document.querySelectorAll('.tab-panel').forEach((panel) => {
+      panel.style.display = panel.dataset.panel === tabKey ? '' : 'none';
+    });
+    if (location.hash !== `#${tabKey}`) {
+      history.replaceState(null, '', `#${tabKey}`);
+    }
+  };
+
+  const initTab = () => {
+    const hash = (location.hash || '').replace('#', '');
+    const initial = ['detail', 'search', 'runs'].includes(hash) ? hash : 'detail';
+    setActiveTab(initial);
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => setActiveTab(btn.dataset.tab));
+    });
+  };
+
   const shouldPoll = () => {
     const el = document.getElementById('task-status');
     if (!el) return false;
     const status = el.textContent.trim();
     return status === 'running' || status === 'stopping';
   };
+
   const pollStatus = async () => {
     if (!shouldPoll()) {
       pollTimer = null;
@@ -205,6 +247,7 @@
     }
     pollTimer = setTimeout(pollStatus, 2000);
   };
+
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && pollTimer) {
       clearTimeout(pollTimer);
@@ -213,12 +256,15 @@
       pollTimer = setTimeout(pollStatus, 500);
     }
   });
+
   window.addEventListener('beforeunload', () => {
     if (pollTimer) {
       clearTimeout(pollTimer);
     }
   });
+
   setTimeout(pollStatus, 500);
+  initTab();
 
   const modal = document.getElementById('file-modal');
   const modalBody = document.getElementById('modal-body');
@@ -228,10 +274,12 @@
   const openModal = () => {
     modal.classList.add('is-open');
   };
+
   const closeModal = () => {
     modal.classList.remove('is-open');
     modalBody.innerHTML = '';
   };
+
   closeBtn.addEventListener('click', closeModal);
   modal.addEventListener('click', (e) => {
     if (e.target === modal) {

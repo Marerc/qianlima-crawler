@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Set
@@ -127,7 +128,14 @@ class QianlimaSession:
             "defTimeFlag": 0,
             "noticeSegmentType": notice_segment_type,
         }
-        return self._request("search", params, "Search failed")
+        result = self._request("search", params, "Search failed")
+        # 遍历result.resultList把title中的html标签去标，仅仅保留文本
+        if result.get("resultList"):
+            for item in result["resultList"]:
+                if "title" in item:
+                    title = re.sub(r"<[^>]+>", "", item["title"])
+                    item["title"] = title
+        return result
 
     def get_zbdetail(self, content_id: str, area_id: str = "") -> Optional[Dict]:
         params = {"contentId": content_id, "pageFrom": "zhongbiao", "areaId": area_id, "openid": self.open_id}

@@ -24,7 +24,12 @@
         <td>{{ task.id }}</td>
         <td><a href="/tasks/{{ task.id }}">{{ task.name }}</a></td>
         <td>{{ task.keyword }}</td>
-        <td>{{ 'Yes' if task.enabled else 'No' }}</td>
+        <td>
+          <div>{{ 'Yes' if task.enabled else 'No' }}</div>
+          <form method="post" action="/tasks/{{ task.id }}/toggle" style="margin-top: 6px;">
+            <button type="submit">Toggle</button>
+          </form>
+        </td>
         <td>
           {% if task.kind %}
             {{ task.kind }}
@@ -39,9 +44,6 @@
         </td>
         <td class="task-status">{{ task.run_status or 'idle' }}</td>
         <td>
-          <form method="post" action="/tasks/{{ task.id }}/toggle">
-            <button type="submit">Toggle</button>
-          </form>
           {% if task.run_status == 'running' or task.run_status == 'stopping' %}
           <form method="post" action="/tasks/{{ task.id }}/stop">
             <button type="submit">Stop</button>
