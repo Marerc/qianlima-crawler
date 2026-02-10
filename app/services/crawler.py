@@ -13,12 +13,14 @@ from app.config import get_config
 from app.db import get_db
 from app.errors import AuthError, NetworkError
 from app.repositories.crawl_state_repo import CrawlStateRepository
+from app.repositories.download_queue_repo import DownloadQueueRepository
 from app.repositories.run_repo import RunRepository
 from app.repositories.search_repo import SearchResultRepository
 
 run_repo = RunRepository()
 search_repo = SearchResultRepository()
 crawl_state_repo = CrawlStateRepository()
+download_queue_repo = DownloadQueueRepository()
 config = get_config()
 
 
@@ -441,8 +443,9 @@ class QianlimaCrawler:
                 }
             total_new += len(new_results)
             _upsert_search_results(task_id, keyword, new_results)
+            _enqueue_pending_results(task_id, keyword)
 
-            pending_items = _list_pending_results(task_id, keyword)
+            pending_items = _list_download_queue(task_id, keyword)
             if not pending_items:
                 continue
 
@@ -454,7 +457,7 @@ class QianlimaCrawler:
                     return {
                         "new_count": total_new,
                         "downloaded_count": total_downloaded + downloaded_count,
-                        "pending_count": len(_list_pending_results(task_id, keyword)),
+                        "pending_count": len(_list_download_queue(task_id, keyword)),
                         "status": "stopped",
                         "message": "stop requested",
                     }
@@ -470,6 +473,7 @@ class QianlimaCrawler:
                 )
                 if success:
                     downloaded_count += 1
+                    _mark_download_queue_done(task_id, content_id)
                     _mark_search_result_downloaded(task_id, content_id, True)
             total_downloaded += downloaded_count
 
@@ -540,6 +544,22 @@ def _mark_search_result_downloaded(task_id: int, content_id: str, downloaded: bo
 def _list_pending_results(task_id: int, keyword: str) -> List[Dict[str, Any]]:
     with get_db() as conn:
         return search_repo.list_pending(conn, task_id, keyword)
+
+
+def _enqueue_pending_results(task_id: int, keyword: str) -> None:
+    pending = _list_pending_results(task_id, keyword)
+    with get_db() as conn:
+        download_queue_repo.enqueue_many(conn, task_id, keyword, pending)
+
+
+def _list_download_queue(task_id: int, keyword: str) -> List[Dict[str, Any]]:
+    with get_db() as conn:
+        return download_queue_repo.list_pending(conn, task_id, keyword)
+
+
+def _mark_download_queue_done(task_id: int, content_id: str) -> None:
+    with get_db() as conn:
+        download_queue_repo.mark_done(conn, task_id, content_id)
 
 
 def _upsert_downloaded_item(task_id: int, content_id: str, detail_data: Dict[str, Any], folder_name: str) -> None:

@@ -143,6 +143,17 @@ def init_db() -> None:
                 UNIQUE(task_id, content_id)
             );
 
+            CREATE TABLE IF NOT EXISTS download_queue (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                task_id INTEGER NOT NULL,
+                keyword TEXT,
+                content_id TEXT NOT NULL,
+                area_id TEXT,
+                done INTEGER DEFAULT 0,
+                updated_at TEXT,
+                UNIQUE(task_id, content_id)
+            );
+
             CREATE TABLE IF NOT EXISTS settings (
                 key TEXT PRIMARY KEY,
                 value TEXT
@@ -174,6 +185,20 @@ def _ensure_columns(conn: sqlite3.Connection) -> None:
     if "area_id" not in search_cols:
         conn.execute("ALTER TABLE search_results ADD COLUMN area_id TEXT")
         conn.commit()
+
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS download_queue (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            task_id INTEGER NOT NULL,
+            keyword TEXT,
+            content_id TEXT NOT NULL,
+            area_id TEXT,
+            done INTEGER DEFAULT 0,
+            updated_at TEXT,
+            UNIQUE(task_id, content_id)
+        )
+        """)
+    conn.commit()
 
     _dedupe_accounts_uid_openid(conn)
     conn.execute("""
