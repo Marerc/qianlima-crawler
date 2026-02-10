@@ -5,6 +5,7 @@ from typing import List, Optional
 
 from app.repositories.run_repo import RunRepository
 from app.repositories.task_repo import TaskRepository
+from app.services.metrics import record_run
 
 task_repo = TaskRepository()
 run_repo = RunRepository()
@@ -77,6 +78,7 @@ def add_run(conn, task_id: int) -> int:
 
 def finish_run(conn, run_id: int, status: str, message: str, new_count: int, downloaded_count: int) -> None:
     run_repo.finish(conn, run_id, status, message, new_count, downloaded_count)
+    record_run(status, new_count, downloaded_count)
 
 
 def manual_run_task(task_id: int) -> None:

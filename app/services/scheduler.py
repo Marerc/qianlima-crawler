@@ -25,6 +25,10 @@ def scheduler_start() -> None:
         scheduler.start()
 
 
+def scheduler_is_running() -> bool:
+    return bool(scheduler.running)
+
+
 def scheduler_refresh() -> None:
     with get_db() as conn:
         schedules = conn.execute(

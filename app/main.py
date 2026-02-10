@@ -31,7 +31,8 @@ from app.services.tasks import (
     request_stop,
     get_task_status,
 )
-from app.services.scheduler import scheduler_start, scheduler_refresh
+from app.services.metrics import snapshot as metrics_snapshot
+from app.services.scheduler import scheduler_start, scheduler_refresh, scheduler_is_running
 from app.services.scan_login import start_scan, get_scan, check_scan, public_scan_payload
 from app.services.downloads import list_downloaded_items, list_downloaded_items_by_task, load_task_search_results
 
@@ -44,6 +45,10 @@ TEMPLATES = Jinja2Templates(directory=str(BASE_DIR / 'templates'))
 app = FastAPI(title='Qianlima Manager')
 app.mount('/static', StaticFiles(directory=str(BASE_DIR / 'static')), name='static')
 app.mount('/qr', StaticFiles(directory=str(QR_DIR)), name='qr')
+ALLOWED_FILE_EXTENSIONS = {
+    '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.csv', '.txt', '.md', '.json',
+    '.zip', '.rar', '.7z', '.png', '.jpg', '.jpeg',
+}
 
 
 @app.on_event('startup')
@@ -56,6 +61,28 @@ def on_startup() -> None:
 @app.get('/')
 def index() -> RedirectResponse:
     return RedirectResponse(url='/tasks', status_code=303)
+
+
+@app.get('/health/live')
+def health_live() -> dict:
+    return {'status': 'ok'}
+
+
+@app.get('/health/ready')
+def health_ready() -> dict:
+    try:
+        with get_db() as conn:
+            conn.execute('SELECT 1').fetchone()
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f'db not ready: {exc}')
+    if not scheduler_is_running():
+        raise HTTPException(status_code=503, detail='scheduler not running')
+    return {'status': 'ready'}
+
+
+@app.get('/metrics')
+def metrics() -> dict:
+    return metrics_snapshot()
 
 
 @app.get('/accounts')
@@ -184,6 +211,10 @@ def files_view(file_path: str):
         raise HTTPException(status_code=404, detail='Not found')
     if not target.exists():
         raise HTTPException(status_code=404, detail='Not found')
+    if target.is_file():
+        ext = target.suffix.lower()
+        if ext and ext not in ALLOWED_FILE_EXTENSIONS:
+            raise HTTPException(status_code=403, detail='Forbidden file type')
     return FileResponse(target)
 
 
