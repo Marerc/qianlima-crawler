@@ -8,6 +8,7 @@ from typing import Dict, Optional
 
 import requests
 
+from app.config import get_config
 from app.services.account import create_account_from_scan
 from app.services.crawler import QianlimaSession
 
@@ -31,8 +32,9 @@ QR_HEADERS = {
 
 SESSIONS: Dict[str, Dict] = {}
 SESSIONS_LOCK = threading.Lock()
-SESSION_TTL_SECONDS = 15 * 60
-MAX_SESSION_COUNT = 100
+CONFIG = get_config()
+SESSION_TTL_SECONDS = CONFIG.scan_session_ttl_seconds
+MAX_SESSION_COUNT = CONFIG.scan_max_session_count
 
 
 def _close_scan_session(scan: Dict) -> None:
@@ -73,12 +75,12 @@ def _cleanup_sessions(now_ts: float | None = None) -> None:
 
 def _get_session_id(session: requests.Session) -> None:
     url = 'https://qiye.qianlima.com/yfbsite/a/login'
-    session.get(url, headers=HEADERS, timeout=20)
+    session.get(url, headers=HEADERS, timeout=CONFIG.http_timeout_seconds)
 
 
 def _get_ticket_and_scan_id(session: requests.Session) -> tuple[str, str]:
     url = 'https://qiye.qianlima.com/yfbsite/yfbLogin/loginQrCode?sourceMark=&isFromSeo='
-    response = session.get(url, headers=HEADERS, timeout=20)
+    response = session.get(url, headers=HEADERS, timeout=CONFIG.http_timeout_seconds)
     response.raise_for_status()
     result = response.json()
     if result.get('code') == '200':
@@ -89,7 +91,7 @@ def _get_ticket_and_scan_id(session: requests.Session) -> tuple[str, str]:
 
 def _download_qr(session: requests.Session, ticket: str, save_dir: Path) -> Path:
     url = f'https://mp.weixin.qq.com/cgi-bin/showqrcode?ticket={ticket}'
-    response = session.get(url, headers=QR_HEADERS, timeout=20)
+    response = session.get(url, headers=QR_HEADERS, timeout=CONFIG.http_timeout_seconds)
     response.raise_for_status()
     save_dir.mkdir(parents=True, exist_ok=True)
     file_path = save_dir / f'{ticket}.png'
@@ -99,7 +101,7 @@ def _download_qr(session: requests.Session, ticket: str, save_dir: Path) -> Path
 
 def _check_login_status(session: requests.Session, scan_id: str) -> tuple[bool, Optional[str], Optional[str]]:
     url = f'https://qiye.qianlima.com/yfbsite/yfbLogin/checkLoginStatus?scanId={scan_id}&sourceMark=&isFromSeo='
-    response = session.get(url, headers=HEADERS, timeout=20)
+    response = session.get(url, headers=HEADERS, timeout=CONFIG.http_timeout_seconds)
     response.raise_for_status()
     result = response.json()
     if result.get('code') == '200':
@@ -118,7 +120,7 @@ def _final_login(session: requests.Session, uid: str, openid: str) -> None:
         headers=HEADERS,
         data={'uid': uid, 'openid': openid, 'hashUrlQr': '', 'sourcefromQr': ''},
         allow_redirects=True,
-        timeout=20,
+        timeout=CONFIG.http_timeout_seconds,
     )
 
 

@@ -8,14 +8,16 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 
+from app.config import get_config
 from app.db import get_db, get_setting
 from app.logging_utils import get_logger
 from app.services.account import pick_enabled_account, account_daily_remaining, update_account_usage
 from app.services.crawler import QianlimaSession, QianlimaCrawler
 from app.services.tasks import get_task, add_run, finish_run
 
+config = get_config()
 scheduler = BackgroundScheduler()
-executor = ThreadPoolExecutor(max_workers=4)
+executor = ThreadPoolExecutor(max_workers=config.scheduler_max_workers)
 
 
 def scheduler_start() -> None:
@@ -82,14 +84,14 @@ def run_task_execute(task_id: int, run_id: int) -> None:
         if not account:
             finish_run(conn, run_id, 'stopped', 'No enabled account', 0, 0)
             return
-        daily_limit = int(get_setting(conn, 'daily_limit', '30'))
+        daily_limit = int(get_setting(conn, 'daily_limit', str(config.default_daily_limit)))
         remaining = account_daily_remaining(conn, account['id'], daily_limit)
         if remaining <= 0:
             finish_run(conn, run_id, 'stopped', 'Account daily quota used', 0, 0)
             return
 
-        log_dir = get_setting(conn, 'log_dir', 'logs')
-        download_root = get_setting(conn, 'download_dir', 'downloads')
+        log_dir = get_setting(conn, 'log_dir', config.default_log_dir)
+        download_root = get_setting(conn, 'download_dir', config.default_download_dir)
 
     resolved_root, task_output_dir = _resolve_download_paths(download_root, task.get('download_dir') or '', task['name'])
     logger = get_logger(log_dir, f'task-{task_id}')
@@ -140,7 +142,7 @@ def _safe_name(value: str) -> str:
 
 
 def _resolve_download_paths(download_root: str, task_download_dir: str, task_name: str) -> tuple[Path, Path]:
-    root = Path(download_root or 'downloads').expanduser().resolve()
+    root = Path(download_root or config.default_download_dir).expanduser().resolve()
     root.mkdir(parents=True, exist_ok=True)
 
     default_rel = _safe_name(task_name)

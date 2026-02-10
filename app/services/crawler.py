@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from pathlib import Path
 from typing import Optional, Dict, Any, List, Set, Iterable
 import requests
 from markdownify import markdownify as md
 
+from app.config import get_config
 from app.db import get_db
 from app.repositories.crawl_state_repo import CrawlStateRepository
 from app.repositories.run_repo import RunRepository
@@ -15,6 +17,7 @@ from app.repositories.search_repo import SearchResultRepository
 run_repo = RunRepository()
 search_repo = SearchResultRepository()
 crawl_state_repo = CrawlStateRepository()
+config = get_config()
 
 
 class QianlimaSession:
@@ -58,20 +61,29 @@ class QianlimaSession:
 
     def _request(self, endpoint: str, params: Dict[str, Any], error_msg: str) -> Optional[Dict]:
         url = f'{self.base_url}/{endpoint}'
-        try:
-            response = self.session.get(url, params=params)
-            if response.status_code == 401:
-                self.logger.warning('%s: Cookie invalid (401)', error_msg)
-                raise ValueError('Cookie invalid or expired')
-            response.raise_for_status()
-            data = response.json()
-            if data.get('code') != 200:
-                self.logger.warning('%s: %s', error_msg, data.get('msg', 'unknown error'))
-                return None
-            return data.get('data', None)
-        except requests.exceptions.RequestException as exc:
-            self.logger.error('%s: %s', error_msg, exc)
-            return None
+        max_retries = config.http_max_retries
+        timeout = config.http_timeout_seconds
+        backoff = config.http_backoff_seconds
+        for attempt in range(1, max_retries + 1):
+            try:
+                response = self.session.get(url, params=params, timeout=timeout)
+                if response.status_code == 401:
+                    self.logger.warning('%s: Cookie invalid (401)', error_msg)
+                    raise ValueError('Cookie invalid or expired')
+                response.raise_for_status()
+                data = response.json()
+                if data.get('code') != 200:
+                    self.logger.warning('%s: %s', error_msg, data.get('msg', 'unknown error'))
+                    return None
+                return data.get('data', None)
+            except requests.exceptions.RequestException as exc:
+                if attempt >= max_retries:
+                    self.logger.error('%s: %s', error_msg, exc)
+                    return None
+                wait_s = backoff * (2 ** (attempt - 1))
+                self.logger.warning('%s: retry %s/%s in %.2fs due to %s', error_msg, attempt, max_retries, wait_s, exc)
+                time.sleep(wait_s)
+        return None
 
     def get_user_info(self) -> Optional[Dict]:
         return self._request('system/members', {}, 'Failed to get user info')
@@ -118,19 +130,28 @@ class QianlimaSession:
         return self._request('subZhaobiao/zbDetail', params, 'Get detail failed')
 
     def download_file(self, file_url: str, save_path: str) -> bool:
-        try:
-            response = self.session.get(file_url, stream=True, timeout=30)
-            response.raise_for_status()
-            os.makedirs(os.path.dirname(save_path), exist_ok=True)
-            with open(save_path, 'wb') as handle:
-                for chunk in response.iter_content(chunk_size=8192):
-                    if chunk:
-                        handle.write(chunk)
-            self.logger.info('Downloaded: %s', save_path)
-            return True
-        except Exception as exc:
-            self.logger.error('Download failed %s: %s', file_url, exc)
-            return False
+        max_retries = config.http_max_retries
+        timeout = config.http_timeout_seconds
+        backoff = config.http_backoff_seconds
+        for attempt in range(1, max_retries + 1):
+            try:
+                response = self.session.get(file_url, stream=True, timeout=timeout)
+                response.raise_for_status()
+                os.makedirs(os.path.dirname(save_path), exist_ok=True)
+                with open(save_path, 'wb') as handle:
+                    for chunk in response.iter_content(chunk_size=8192):
+                        if chunk:
+                            handle.write(chunk)
+                self.logger.info('Downloaded: %s', save_path)
+                return True
+            except Exception as exc:
+                if attempt >= max_retries:
+                    self.logger.error('Download failed %s: %s', file_url, exc)
+                    return False
+                wait_s = backoff * (2 ** (attempt - 1))
+                self.logger.warning('Download retry %s/%s in %.2fs for %s', attempt, max_retries, wait_s, file_url)
+                time.sleep(wait_s)
+        return False
 
     def close(self) -> None:
         self.session.close()

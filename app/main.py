@@ -7,6 +7,7 @@ from fastapi.responses import RedirectResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
+from app.config import get_config
 from app.db import init_db, get_db, get_setting, set_setting
 from app.services.account import (
     list_accounts,
@@ -35,6 +36,7 @@ from app.services.scan_login import start_scan, get_scan, check_scan, public_sca
 from app.services.downloads import list_downloaded_items, list_downloaded_items_by_task, load_task_search_results
 
 BASE_DIR = Path(__file__).resolve().parent
+CONFIG = get_config()
 QR_DIR = Path('data') / 'qr'
 QR_DIR.mkdir(parents=True, exist_ok=True)
 TEMPLATES = Jinja2Templates(directory=str(BASE_DIR / 'templates'))
@@ -159,9 +161,9 @@ def tasks_page(request: Request):
 def settings_page(request: Request):
     with get_db() as conn:
         settings = {
-            'log_dir': get_setting(conn, 'log_dir', 'logs'),
-            'download_dir': get_setting(conn, 'download_dir', 'downloads'),
-            'daily_limit': get_setting(conn, 'daily_limit', '30'),
+            'log_dir': get_setting(conn, 'log_dir', CONFIG.default_log_dir),
+            'download_dir': get_setting(conn, 'download_dir', CONFIG.default_download_dir),
+            'daily_limit': get_setting(conn, 'daily_limit', str(CONFIG.default_daily_limit)),
         }
     return TEMPLATES.TemplateResponse('settings.html', {'request': request, 'settings': settings})
 
@@ -175,7 +177,7 @@ def downloads_page(request: Request):
 @app.get('/files/{file_path:path}')
 def files_view(file_path: str):
     with get_db() as conn:
-        download_root = get_setting(conn, 'download_dir', 'downloads')
+        download_root = get_setting(conn, 'download_dir', CONFIG.default_download_dir)
     root = Path(download_root).expanduser().resolve()
     target = (root / file_path).resolve()
     if not str(target).startswith(str(root)):
@@ -302,9 +304,9 @@ def task_schedule(
 
 @app.post('/settings')
 def update_settings(
-    log_dir: str = Form('logs'),
-    download_dir: str = Form('downloads'),
-    daily_limit: int = Form(30),
+    log_dir: str = Form(CONFIG.default_log_dir),
+    download_dir: str = Form(CONFIG.default_download_dir),
+    daily_limit: int = Form(CONFIG.default_daily_limit),
 ):
     with get_db() as conn:
         set_setting(conn, 'log_dir', log_dir)

@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import sqlite3
-from pathlib import Path
 
-DB_PATH = Path(__file__).resolve().parent.parent / 'data' / 'app.db'
+from app.config import get_config
+
+DB_PATH = get_config().db_path
 
 
 def get_db() -> sqlite3.Connection:

@@ -48,7 +48,7 @@
   - 建议：按聚合拆分仓储（AccountRepo/TaskRepo/RunRepo/...）。
   - 进展：已新增 `app/repositories`，并完成 `account/tasks/runs/search_results/downloads/detail_state/attachment_state/downloaded_*` 主链路迁移。
 
-- [ ] 引入统一配置模型
+- [x] 引入统一配置模型
   - 建议使用 `pydantic-settings` 或同等方案：
     - 环境变量
     - 数据库配置
@@ -76,6 +76,7 @@
   - 建议：按任务批次事务提交，减少碎片化写入。
 
 - [ ] 增加下载与请求重试策略
+- [x] 增加下载与请求重试策略
   - 建议：指数退避 + 最大重试次数 + 可配置超时。
 
 - [ ] 增强 APScheduler 作业管理
