@@ -1,9 +1,11 @@
 import sqlite3
 import unittest
+from datetime import datetime
 
 from app.services.account import (
     account_daily_remaining,
     create_account_from_scan,
+    pick_account_for_run,
     update_account_usage,
 )
 
@@ -62,6 +64,24 @@ class AccountServiceTests(unittest.TestCase):
         self.assertEqual(rows[0]["name"], "n2")
         self.assertEqual(rows[0]["cookie"], "c2")
         self.assertIsNotNone(rows[0]["last_checked"])
+
+    def test_pick_account_for_run_least_used(self) -> None:
+        today = datetime.now().strftime("%Y-%m-%d")
+        self.conn.execute(
+            "INSERT INTO accounts(name, cookie, enabled, daily_used, daily_date) VALUES(?, ?, ?, ?, ?)",
+            ("a1", "c1", 1, 10, today),
+        )
+        self.conn.execute(
+            "INSERT INTO accounts(name, cookie, enabled, daily_used, daily_date) VALUES(?, ?, ?, ?, ?)",
+            ("a2", "c2", 1, 5, today),
+        )
+        self.conn.commit()
+
+        account, remaining = pick_account_for_run(self.conn, daily_limit=30, strategy="least_used")
+        self.assertIsNotNone(account)
+        assert account is not None
+        self.assertEqual(account["name"], "a2")
+        self.assertEqual(remaining, 25)
 
 
 if __name__ == "__main__":

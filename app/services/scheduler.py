@@ -11,7 +11,7 @@ from apscheduler.triggers.interval import IntervalTrigger
 from app.config import get_config
 from app.db import get_db, get_setting
 from app.logging_utils import get_logger
-from app.services.account import account_daily_remaining, pick_enabled_account, update_account_usage
+from app.services.account import pick_account_for_run, update_account_usage
 from app.services.crawler import QianlimaCrawler, QianlimaSession
 from app.services.tasks import add_run, finish_run, get_task
 
@@ -86,12 +86,11 @@ def run_task_execute(task_id: int, run_id: int) -> None:
             return
 
     with get_db() as conn:
-        account = pick_enabled_account(conn)
-        if not account:
-            finish_run(conn, run_id, "stopped", "No enabled account", 0, 0)
-            return
         daily_limit = int(get_setting(conn, "daily_limit", str(config.default_daily_limit)))
-        remaining = account_daily_remaining(conn, account["id"], daily_limit)
+        account, remaining = pick_account_for_run(conn, daily_limit=daily_limit, strategy="least_used")
+        if not account:
+            finish_run(conn, run_id, "stopped", "No enabled account with remaining quota", 0, 0)
+            return
         if remaining <= 0:
             finish_run(conn, run_id, "stopped", "Account daily quota used", 0, 0)
             return

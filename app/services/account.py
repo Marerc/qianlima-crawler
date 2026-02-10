@@ -87,6 +87,28 @@ def pick_enabled_account(conn) -> dict | None:
     return account_repo.pick_first_enabled(conn)
 
 
+def pick_account_for_run(conn, daily_limit: int, strategy: str = "least_used") -> tuple[dict | None, int]:
+    enabled_accounts = account_repo.list_enabled(conn)
+    candidates: list[tuple[dict, int, int]] = []
+    for account in enabled_accounts:
+        remaining = account_daily_remaining(conn, int(account["id"]), daily_limit)
+        if remaining <= 0:
+            continue
+        used = daily_limit - remaining
+        candidates.append((account, remaining, used))
+    if not candidates:
+        return None, 0
+
+    if strategy == "round_robin":
+        picked, remaining, _ = candidates[0]
+        return picked, remaining
+
+    # default: least_used -> remaining desc, used asc, id asc
+    candidates.sort(key=lambda item: (-item[1], item[2], int(item[0]["id"])))
+    picked, remaining, _ = candidates[0]
+    return picked, remaining
+
+
 def update_account_usage(conn, account_id: int, used: int) -> None:
     usage = account_repo.get_daily_usage(conn, account_id)
     if usage is None:

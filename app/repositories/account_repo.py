@@ -81,6 +81,10 @@ class AccountRepository:
         row = conn.execute("SELECT * FROM accounts WHERE enabled = 1 ORDER BY id ASC").fetchone()
         return dict(row) if row else None
 
+    def list_enabled(self, conn) -> list[dict]:
+        rows = conn.execute("SELECT * FROM accounts WHERE enabled = 1 ORDER BY id ASC").fetchall()
+        return [dict(row) for row in rows]
+
     def get_daily_usage(self, conn, account_id: int) -> tuple[int, str | None] | None:
         row = conn.execute("SELECT daily_used, daily_date FROM accounts WHERE id = ?", (account_id,)).fetchone()
         if not row:

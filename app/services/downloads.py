@@ -57,3 +57,8 @@ def load_task_search_results(
         "page_size": page_size,
         "items": rows,
     }
+
+
+def export_task_search_results(task_id: int) -> list[dict]:
+    with get_db() as conn:
+        return download_repo.list_search_results_all(conn, task_id)

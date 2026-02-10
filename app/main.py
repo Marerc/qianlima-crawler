@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import csv
+from io import StringIO
 from pathlib import Path
 
 from fastapi import FastAPI, Form, HTTPException, Request
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -19,7 +21,12 @@ from app.services.account import (
     update_account_cookie_by_uid_openid,
     update_account_name,
 )
-from app.services.downloads import list_downloaded_items, list_downloaded_items_by_task, load_task_search_results
+from app.services.downloads import (
+    export_task_search_results,
+    list_downloaded_items,
+    list_downloaded_items_by_task,
+    load_task_search_results,
+)
 from app.services.metrics import snapshot as metrics_snapshot
 from app.services.scan_login import check_scan, get_scan, public_scan_payload, start_scan
 from app.services.scheduler import scheduler_is_running, scheduler_refresh, scheduler_start
@@ -323,6 +330,24 @@ def task_stop(task_id: int):
 def task_status(task_id: int):
     with get_db() as conn:
         return get_task_status(conn, task_id)
+
+
+@app.get("/tasks/{task_id}/export.csv")
+def task_export_csv(task_id: int):
+    rows = export_task_search_results(task_id)
+    output = StringIO()
+    writer = csv.DictWriter(
+        output,
+        fieldnames=["keyword", "content_id", "title", "area_name", "update_time", "amount_unit", "downloaded"],
+    )
+    writer.writeheader()
+    for row in rows:
+        writer.writerow(row)
+    return PlainTextResponse(
+        output.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="task-{task_id}-search-results.csv"'},
+    )
 
 
 @app.post("/tasks/{task_id}/schedule")

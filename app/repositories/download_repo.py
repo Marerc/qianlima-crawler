@@ -57,3 +57,15 @@ class DownloadRepository:
             (task_id, page_size, offset),
         ).fetchall()
         return [dict(row) for row in rows]
+
+    def list_search_results_all(self, conn, task_id: int) -> list[dict]:
+        rows = conn.execute(
+            """
+            SELECT keyword, content_id, title, area_name, update_time, amount_unit, downloaded
+            FROM search_results
+            WHERE task_id = ?
+            ORDER BY update_time DESC, id DESC
+            """,
+            (task_id,),
+        ).fetchall()
+        return [dict(row) for row in rows]
