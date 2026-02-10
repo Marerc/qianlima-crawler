@@ -2,18 +2,19 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import datetime
 from pathlib import Path
 from typing import Optional, Dict, Any, List, Set, Iterable
 import requests
 from markdownify import markdownify as md
 
 from app.db import get_db
+from app.repositories.crawl_state_repo import CrawlStateRepository
 from app.repositories.run_repo import RunRepository
 from app.repositories.search_repo import SearchResultRepository
 
 run_repo = RunRepository()
 search_repo = SearchResultRepository()
+crawl_state_repo = CrawlStateRepository()
 
 
 class QianlimaSession:
@@ -465,11 +466,7 @@ def _is_stop_requested(run_id: int) -> bool:
 
 def _get_detail_state(task_id: int, content_id: str) -> Optional[Dict[str, Any]]:
     with get_db() as conn:
-        row = conn.execute(
-            'SELECT * FROM detail_state WHERE task_id = ? AND content_id = ?',
-            (task_id, content_id),
-        ).fetchone()
-    return dict(row) if row else None
+        return crawl_state_repo.get_detail_state(conn, task_id, content_id)
 
 
 def _upsert_detail_state(
@@ -480,58 +477,31 @@ def _upsert_detail_state(
     detail_done: int,
     md_done: int,
 ) -> None:
-    now = datetime.now().isoformat(timespec='seconds')
     with get_db() as conn:
-        conn.execute(
-            '''
-            INSERT INTO detail_state(task_id, content_id, area_id, folder_name, detail_done, md_done, updated_at)
-            VALUES(?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(task_id, content_id) DO UPDATE SET
-              area_id = excluded.area_id,
-              folder_name = excluded.folder_name,
-              detail_done = excluded.detail_done,
-              md_done = excluded.md_done,
-              updated_at = excluded.updated_at
-            ''',
-            (task_id, content_id, area_id, folder_name, detail_done, md_done, now),
+        crawl_state_repo.upsert_detail_state(
+            conn,
+            task_id=task_id,
+            content_id=content_id,
+            area_id=area_id,
+            folder_name=folder_name,
+            detail_done=detail_done,
+            md_done=md_done,
         )
-        conn.commit()
 
 
 def _upsert_attachment(task_id: int, content_id: str, title: str, url: str, file_path: str) -> None:
-    now = datetime.now().isoformat(timespec='seconds')
     with get_db() as conn:
-        conn.execute(
-            '''
-            INSERT INTO attachment_state(task_id, content_id, title, url, file_path, downloaded, updated_at)
-            VALUES(?, ?, ?, ?, ?, 0, ?)
-            ON CONFLICT(task_id, content_id, url) DO UPDATE SET
-              title = excluded.title,
-              file_path = excluded.file_path,
-              updated_at = excluded.updated_at
-            ''',
-            (task_id, content_id, title, url, file_path, now),
-        )
-        conn.commit()
+        crawl_state_repo.upsert_attachment(conn, task_id, content_id, title, url, file_path)
 
 
 def _list_attachments(task_id: int, content_id: str) -> List[Dict[str, Any]]:
     with get_db() as conn:
-        rows = conn.execute(
-            'SELECT * FROM attachment_state WHERE task_id = ? AND content_id = ?',
-            (task_id, content_id),
-        ).fetchall()
-    return [dict(row) for row in rows]
+        return crawl_state_repo.list_attachments(conn, task_id, content_id)
 
 
 def _mark_attachment_done(attachment_id: int) -> None:
-    now = datetime.now().isoformat(timespec='seconds')
     with get_db() as conn:
-        conn.execute(
-            'UPDATE attachment_state SET downloaded = 1, updated_at = ? WHERE id = ?',
-            (now, attachment_id),
-        )
-        conn.commit()
+        crawl_state_repo.mark_attachment_done(conn, attachment_id)
 
 
 def _upsert_search_results(task_id: int, keyword: str, results: List[Dict[str, Any]]) -> None:
@@ -550,28 +520,8 @@ def _list_pending_results(task_id: int, keyword: str) -> List[Dict[str, Any]]:
 
 
 def _upsert_downloaded_item(task_id: int, content_id: str, detail_data: Dict[str, Any], folder_name: str) -> None:
-    summary = detail_data.get('summary', {}) if detail_data else {}
-    item_no = summary.get('itemNo') or ''
-    title = summary.get('title') or detail_data.get('title') or ''
-    area_name = summary.get('areaName') or detail_data.get('areaName') or ''
-    amount_unit = summary.get('amountUnit') or detail_data.get('amountUnit') or ''
-    now = datetime.now().isoformat(timespec='seconds')
     with get_db() as conn:
-        conn.execute(
-            '''
-            INSERT INTO downloaded_items(task_id, content_id, item_no, title, area_name, amount_unit, folder_name, updated_at)
-            VALUES(?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(task_id, content_id) DO UPDATE SET
-              item_no = excluded.item_no,
-              title = excluded.title,
-              area_name = excluded.area_name,
-              amount_unit = excluded.amount_unit,
-              folder_name = excluded.folder_name,
-              updated_at = excluded.updated_at
-            ''',
-            (task_id, content_id, str(item_no), title, area_name, amount_unit, folder_name, now),
-        )
-        conn.commit()
+        crawl_state_repo.upsert_downloaded_item(conn, task_id, content_id, detail_data, folder_name)
 
 
 def _upsert_downloaded_attachment(
@@ -581,20 +531,8 @@ def _upsert_downloaded_attachment(
     file_path: str,
     file_type: str,
 ) -> None:
-    now = datetime.now().isoformat(timespec='seconds')
     with get_db() as conn:
-        conn.execute(
-            '''
-            INSERT INTO downloaded_attachments(task_id, content_id, name, file_path, file_type, updated_at)
-            VALUES(?, ?, ?, ?, ?, ?)
-            ON CONFLICT(task_id, content_id, file_path) DO UPDATE SET
-              name = excluded.name,
-              file_type = excluded.file_type,
-              updated_at = excluded.updated_at
-            ''',
-            (task_id, content_id, name, file_path, file_type, now),
-        )
-        conn.commit()
+        crawl_state_repo.upsert_downloaded_attachment(conn, task_id, content_id, name, file_path, file_type)
 
 
 def _file_type(name: str) -> str:
