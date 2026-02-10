@@ -12,7 +12,7 @@ class SearchResultRepository:
         ).fetchall()
         return {str(row["content_id"]) for row in rows}
 
-    def upsert_many(self, conn, task_id: int, keyword: str, results: list[dict[str, Any]]) -> None:
+    def upsert_many(self, conn, task_id: int, keyword: str, results: list[dict[str, Any]], commit: bool = True) -> None:
         now = datetime.now().isoformat(timespec="seconds")
         rows = []
         for row in results:
@@ -51,9 +51,10 @@ class SearchResultRepository:
             """,
             rows,
         )
-        conn.commit()
+        if commit:
+            conn.commit()
 
-    def mark_downloaded(self, conn, task_id: int, content_id: str, downloaded: bool) -> None:
+    def mark_downloaded(self, conn, task_id: int, content_id: str, downloaded: bool, commit: bool = True) -> None:
         now = datetime.now().isoformat(timespec="seconds")
         conn.execute(
             """
@@ -62,7 +63,25 @@ class SearchResultRepository:
             """,
             (1 if downloaded else 0, now, task_id, str(content_id)),
         )
-        conn.commit()
+        if commit:
+            conn.commit()
+
+    def mark_downloaded_many(
+        self, conn, task_id: int, content_ids: list[str], downloaded: bool, commit: bool = True
+    ) -> None:
+        if not content_ids:
+            return
+        now = datetime.now().isoformat(timespec="seconds")
+        params = [(1 if downloaded else 0, now, task_id, str(content_id)) for content_id in content_ids]
+        conn.executemany(
+            """
+            UPDATE search_results SET downloaded = ?, updated_at = ?
+            WHERE task_id = ? AND content_id = ?
+            """,
+            params,
+        )
+        if commit:
+            conn.commit()
 
     def list_pending(self, conn, task_id: int, keyword: str) -> list[dict]:
         rows = conn.execute(

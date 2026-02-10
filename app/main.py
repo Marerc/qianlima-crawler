@@ -252,9 +252,14 @@ def downloads_page(request: Request):
 
 
 @app.get("/files/{file_path:path}")
-def files_view(file_path: str):
+def files_view(request: Request, file_path: str):
     with get_db() as conn:
         download_root = get_setting(conn, "download_dir", CONFIG.default_download_dir)
+    required_token = CONFIG.files_access_token
+    if required_token:
+        token = request.headers.get("X-File-Token", "").strip()
+        if token != required_token:
+            raise HTTPException(status_code=403, detail="Forbidden")
     root = Path(download_root).expanduser().resolve()
     target = (root / file_path).resolve()
     if not str(target).startswith(str(root)):

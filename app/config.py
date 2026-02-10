@@ -18,6 +18,7 @@ class AppConfig:
     http_backoff_seconds: float
     scan_session_ttl_seconds: int
     scan_max_session_count: int
+    files_access_token: str
 
 
 def _env_int(name: str, default: int, *, minimum: int | None = None) -> int:
@@ -65,4 +66,5 @@ def get_config() -> AppConfig:
         http_backoff_seconds=_env_float("APP_HTTP_BACKOFF", 0.6, minimum=0.0),
         scan_session_ttl_seconds=_env_int("APP_SCAN_SESSION_TTL_SECONDS", 15 * 60, minimum=60),
         scan_max_session_count=_env_int("APP_SCAN_MAX_SESSION_COUNT", 100, minimum=10),
+        files_access_token=os.getenv("APP_FILES_ACCESS_TOKEN", "").strip(),
     )

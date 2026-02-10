@@ -5,6 +5,8 @@ import logging
 import os
 from datetime import datetime
 
+from app.security import sanitize_text
+
 
 class JsonFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
@@ -12,7 +14,7 @@ class JsonFormatter(logging.Formatter):
             "ts": datetime.utcnow().isoformat(timespec="seconds") + "Z",
             "logger": record.name,
             "level": record.levelname,
-            "message": record.getMessage(),
+            "message": sanitize_text(record.getMessage()),
         }
         for key in ("task_id", "run_id", "account_id", "content_id", "stage", "status", "cost_ms", "error_code"):
             value = getattr(record, key, None)

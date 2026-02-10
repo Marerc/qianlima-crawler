@@ -5,7 +5,7 @@ from typing import Any
 
 
 class DownloadQueueRepository:
-    def enqueue_many(self, conn, task_id: int, keyword: str, items: list[dict[str, Any]]) -> None:
+    def enqueue_many(self, conn, task_id: int, keyword: str, items: list[dict[str, Any]], commit: bool = True) -> None:
         now = datetime.now().isoformat(timespec="seconds")
         rows = []
         for item in items:
@@ -23,7 +23,8 @@ class DownloadQueueRepository:
             """,
             rows,
         )
-        conn.commit()
+        if commit:
+            conn.commit()
 
     def list_pending(self, conn, task_id: int, keyword: str) -> list[dict]:
         rows = conn.execute(
@@ -37,10 +38,23 @@ class DownloadQueueRepository:
         ).fetchall()
         return [dict(row) for row in rows]
 
-    def mark_done(self, conn, task_id: int, content_id: str) -> None:
+    def mark_done(self, conn, task_id: int, content_id: str, commit: bool = True) -> None:
         now = datetime.now().isoformat(timespec="seconds")
         conn.execute(
             "UPDATE download_queue SET done = 1, updated_at = ? WHERE task_id = ? AND content_id = ?",
             (now, task_id, str(content_id)),
         )
-        conn.commit()
+        if commit:
+            conn.commit()
+
+    def mark_done_many(self, conn, task_id: int, content_ids: list[str], commit: bool = True) -> None:
+        if not content_ids:
+            return
+        now = datetime.now().isoformat(timespec="seconds")
+        params = [(now, task_id, str(content_id)) for content_id in content_ids]
+        conn.executemany(
+            "UPDATE download_queue SET done = 1, updated_at = ? WHERE task_id = ? AND content_id = ?",
+            params,
+        )
+        if commit:
+            conn.commit()

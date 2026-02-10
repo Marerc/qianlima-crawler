@@ -1,7 +1,10 @@
 import unittest
+from dataclasses import replace
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+import app.main as main_mod
 from app.db import get_db
 from app.main import app
 
@@ -77,6 +80,33 @@ class MainHealthTests(unittest.TestCase):
                 follow_redirects=False,
             )
             self.assertEqual(create_resp.status_code, 303)
+
+    def test_files_access_token(self) -> None:
+        original_config = main_mod.CONFIG
+        main_mod.CONFIG = replace(original_config, files_access_token="secret-token")
+        try:
+            with get_db() as conn:
+                conn.execute(
+                    """
+                    INSERT INTO settings(key, value) VALUES(?, ?)
+                    ON CONFLICT(key) DO UPDATE SET value = excluded.value
+                    """,
+                    ("download_dir", "downloads"),
+                )
+                conn.commit()
+            root = Path("downloads")
+            root.mkdir(parents=True, exist_ok=True)
+            sample = root / "health_file_test.txt"
+            sample.write_text("hello", encoding="utf-8")
+
+            with TestClient(app) as client:
+                deny = client.get(f"/files/{sample.name}")
+                self.assertEqual(deny.status_code, 403)
+
+                allow = client.get(f"/files/{sample.name}", headers={"X-File-Token": "secret-token"})
+                self.assertEqual(allow.status_code, 200)
+        finally:
+            main_mod.CONFIG = original_config
 
 
 if __name__ == "__main__":

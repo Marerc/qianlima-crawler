@@ -420,7 +420,7 @@ class QianlimaCrawler:
                     "message": "stop requested",
                 }
             self.logger.info("Start crawl keyword: %s", keyword)
-            new_results = self.search_with_incremental(
+            new_results = self._stage_search(
                 session,
                 task_id,
                 keyword,
@@ -442,39 +442,28 @@ class QianlimaCrawler:
                     "message": "stop requested",
                 }
             total_new += len(new_results)
-            _upsert_search_results(task_id, keyword, new_results)
-            _enqueue_pending_results(task_id, keyword)
-
-            pending_items = _list_download_queue(task_id, keyword)
-            if not pending_items:
+            queue_items = self._stage_persist_and_queue(task_id, keyword, new_results)
+            if not queue_items:
                 continue
 
-            downloaded_count = 0
-            for row in pending_items:
-                if max_downloads is not None and total_downloaded + downloaded_count >= max_downloads:
-                    break
-                if stop_checker():
-                    return {
-                        "new_count": total_new,
-                        "downloaded_count": total_downloaded + downloaded_count,
-                        "pending_count": len(_list_download_queue(task_id, keyword)),
-                        "status": "stopped",
-                        "message": "stop requested",
-                    }
-                content_id = str(row["content_id"])
-                area_id = str(row.get("area_id") or "")
-                success = self.download_detail(
-                    session,
-                    task_id=task_id,
-                    run_id=run_id,
-                    content_id=content_id,
-                    area_id=area_id,
-                    stop_checker=stop_checker,
-                )
-                if success:
-                    downloaded_count += 1
-                    _mark_download_queue_done(task_id, content_id)
-                    _mark_search_result_downloaded(task_id, content_id, True)
+            downloaded_count, remaining_count = self._stage_download_queue(
+                session=session,
+                task_id=task_id,
+                run_id=run_id,
+                keyword=keyword,
+                queue_items=queue_items,
+                max_downloads=max_downloads,
+                total_downloaded=total_downloaded,
+                stop_checker=stop_checker,
+            )
+            if stop_checker():
+                return {
+                    "new_count": total_new,
+                    "downloaded_count": total_downloaded + downloaded_count,
+                    "pending_count": remaining_count,
+                    "status": "stopped",
+                    "message": "stop requested",
+                }
             total_downloaded += downloaded_count
 
         return {
@@ -484,6 +473,84 @@ class QianlimaCrawler:
             "status": "success",
             "message": "ok",
         }
+
+    def _stage_search(
+        self,
+        session: QianlimaSession,
+        task_id: int,
+        keyword: str,
+        page_size: int,
+        area_ids: str,
+        time_option: int,
+        search_type: int,
+        filter_condition: int,
+        info_type: str,
+        notice_segment_type: str,
+        stop_checker,
+    ) -> List[Dict[str, Any]]:
+        return self.search_with_incremental(
+            session,
+            task_id,
+            keyword,
+            page_size=page_size,
+            area_ids=area_ids,
+            time_option=time_option,
+            search_type=search_type,
+            filter_condition=filter_condition,
+            info_type=info_type,
+            notice_segment_type=notice_segment_type,
+            stop_checker=stop_checker,
+        )
+
+    def _stage_persist_and_queue(
+        self, task_id: int, keyword: str, new_results: List[Dict[str, Any]]
+    ) -> List[Dict[str, Any]]:
+        with get_db() as conn:
+            search_repo.upsert_many(conn, task_id, keyword, new_results, commit=False)
+            pending = search_repo.list_pending(conn, task_id, keyword)
+            download_queue_repo.enqueue_many(conn, task_id, keyword, pending, commit=False)
+            queue_items = download_queue_repo.list_pending(conn, task_id, keyword)
+            conn.commit()
+        return queue_items
+
+    def _stage_download_queue(
+        self,
+        session: QianlimaSession,
+        task_id: int,
+        run_id: int,
+        keyword: str,
+        queue_items: List[Dict[str, Any]],
+        max_downloads: Optional[int],
+        total_downloaded: int,
+        stop_checker,
+    ) -> tuple[int, int]:
+        downloaded_count = 0
+        done_ids: list[str] = []
+        for row in queue_items:
+            if max_downloads is not None and total_downloaded + downloaded_count >= max_downloads:
+                break
+            if stop_checker():
+                break
+            content_id = str(row["content_id"])
+            area_id = str(row.get("area_id") or "")
+            success = self.download_detail(
+                session,
+                task_id=task_id,
+                run_id=run_id,
+                content_id=content_id,
+                area_id=area_id,
+                stop_checker=stop_checker,
+            )
+            if success:
+                downloaded_count += 1
+                done_ids.append(content_id)
+
+        with get_db() as conn:
+            download_queue_repo.mark_done_many(conn, task_id, done_ids, commit=False)
+            search_repo.mark_downloaded_many(conn, task_id, done_ids, downloaded=True, commit=False)
+            remaining_count = len(download_queue_repo.list_pending(conn, task_id, keyword))
+            conn.commit()
+        return downloaded_count, remaining_count
 
 
 def _is_stop_requested(run_id: int) -> bool:
