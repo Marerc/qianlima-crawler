@@ -6,10 +6,10 @@ from app.repositories.search_repo import SearchResultRepository
 from app.repositories.task_repo import TaskRepository
 
 __all__ = [
-    'AccountRepository',
-    'CrawlStateRepository',
-    'DownloadRepository',
-    'TaskRepository',
-    'RunRepository',
-    'SearchResultRepository',
+    "AccountRepository",
+    "CrawlStateRepository",
+    "DownloadRepository",
+    "TaskRepository",
+    "RunRepository",
+    "SearchResultRepository",
 ]

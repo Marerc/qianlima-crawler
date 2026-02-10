@@ -92,13 +92,13 @@ def request_stop(conn, task_id: int) -> None:
     if run_id is None:
         return
     run_repo.request_stop(conn, run_id)
-    now = datetime.now().isoformat(timespec='seconds')
-    run_repo.upsert_task_state(conn, task_id, 'stopping', run_id, now)
+    now = datetime.now().isoformat(timespec="seconds")
+    run_repo.upsert_task_state(conn, task_id, "stopping", run_id, now)
     conn.commit()
 
 
 def get_task_status(conn, task_id: int) -> dict:
     row = run_repo.get_task_state(conn, task_id)
     if not row:
-        return {'status': 'idle', 'last_run_id': None}
-    return {'status': row.get('status'), 'last_run_id': row.get('last_run_id')}
+        return {"status": "idle", "last_run_id": None}
+    return {"status": row.get("status"), "last_run_id": row.get("last_run_id")}

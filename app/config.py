@@ -51,18 +51,18 @@ def _env_float(name: str, default: float, *, minimum: float | None = None) -> fl
 @lru_cache(maxsize=1)
 def get_config() -> AppConfig:
     root = Path(__file__).resolve().parent.parent
-    default_db = root / 'data' / 'app.db'
-    db_path = Path(os.getenv('APP_DB_PATH', str(default_db))).expanduser().resolve()
+    default_db = root / "data" / "app.db"
+    db_path = Path(os.getenv("APP_DB_PATH", str(default_db))).expanduser().resolve()
 
     return AppConfig(
         db_path=db_path,
-        default_log_dir=os.getenv('APP_LOG_DIR', 'logs'),
-        default_download_dir=os.getenv('APP_DOWNLOAD_DIR', 'downloads'),
-        default_daily_limit=_env_int('APP_DAILY_LIMIT', 30, minimum=1),
-        scheduler_max_workers=_env_int('APP_SCHEDULER_MAX_WORKERS', 4, minimum=1),
-        http_timeout_seconds=_env_int('APP_HTTP_TIMEOUT', 30, minimum=5),
-        http_max_retries=_env_int('APP_HTTP_RETRIES', 3, minimum=1),
-        http_backoff_seconds=_env_float('APP_HTTP_BACKOFF', 0.6, minimum=0.0),
-        scan_session_ttl_seconds=_env_int('APP_SCAN_SESSION_TTL_SECONDS', 15 * 60, minimum=60),
-        scan_max_session_count=_env_int('APP_SCAN_MAX_SESSION_COUNT', 100, minimum=10),
+        default_log_dir=os.getenv("APP_LOG_DIR", "logs"),
+        default_download_dir=os.getenv("APP_DOWNLOAD_DIR", "downloads"),
+        default_daily_limit=_env_int("APP_DAILY_LIMIT", 30, minimum=1),
+        scheduler_max_workers=_env_int("APP_SCHEDULER_MAX_WORKERS", 4, minimum=1),
+        http_timeout_seconds=_env_int("APP_HTTP_TIMEOUT", 30, minimum=5),
+        http_max_retries=_env_int("APP_HTTP_RETRIES", 3, minimum=1),
+        http_backoff_seconds=_env_float("APP_HTTP_BACKOFF", 0.6, minimum=0.0),
+        scan_session_ttl_seconds=_env_int("APP_SCAN_SESSION_TTL_SECONDS", 15 * 60, minimum=60),
+        scan_max_session_count=_env_int("APP_SCAN_MAX_SESSION_COUNT", 100, minimum=10),
     )

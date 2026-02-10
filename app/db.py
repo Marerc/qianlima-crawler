@@ -10,15 +10,14 @@ DB_PATH = get_config().db_path
 def get_db() -> sqlite3.Connection:
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
-    conn.execute('PRAGMA foreign_keys = ON')
+    conn.execute("PRAGMA foreign_keys = ON")
     return conn
 
 
 def init_db() -> None:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     with get_db() as conn:
-        conn.executescript(
-            '''
+        conn.executescript("""
             CREATE TABLE IF NOT EXISTS accounts (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 name TEXT,
@@ -148,73 +147,68 @@ def init_db() -> None:
                 key TEXT PRIMARY KEY,
                 value TEXT
             );
-            '''
-        )
+            """)
         _ensure_columns(conn)
 
 
 def _ensure_columns(conn: sqlite3.Connection) -> None:
-    columns = {row['name'] for row in conn.execute("PRAGMA table_info('runs')").fetchall()}
-    if 'stop_requested' not in columns:
-        conn.execute('ALTER TABLE runs ADD COLUMN stop_requested INTEGER DEFAULT 0')
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info('runs')").fetchall()}
+    if "stop_requested" not in columns:
+        conn.execute("ALTER TABLE runs ADD COLUMN stop_requested INTEGER DEFAULT 0")
         conn.commit()
 
-    task_cols = {row['name'] for row in conn.execute("PRAGMA table_info('tasks')").fetchall()}
-    if 'filter_condition' not in task_cols:
-        conn.execute('ALTER TABLE tasks ADD COLUMN filter_condition INTEGER DEFAULT 1')
-    if 'area_ids' not in task_cols:
-        conn.execute('ALTER TABLE tasks ADD COLUMN area_ids TEXT')
-    if 'search_type' not in task_cols:
-        conn.execute('ALTER TABLE tasks ADD COLUMN search_type INTEGER DEFAULT 1')
-    if 'info_type' not in task_cols:
-        conn.execute('ALTER TABLE tasks ADD COLUMN info_type TEXT')
-    if 'notice_segment_type' not in task_cols:
-        conn.execute('ALTER TABLE tasks ADD COLUMN notice_segment_type TEXT')
+    task_cols = {row["name"] for row in conn.execute("PRAGMA table_info('tasks')").fetchall()}
+    if "filter_condition" not in task_cols:
+        conn.execute("ALTER TABLE tasks ADD COLUMN filter_condition INTEGER DEFAULT 1")
+    if "area_ids" not in task_cols:
+        conn.execute("ALTER TABLE tasks ADD COLUMN area_ids TEXT")
+    if "search_type" not in task_cols:
+        conn.execute("ALTER TABLE tasks ADD COLUMN search_type INTEGER DEFAULT 1")
+    if "info_type" not in task_cols:
+        conn.execute("ALTER TABLE tasks ADD COLUMN info_type TEXT")
+    if "notice_segment_type" not in task_cols:
+        conn.execute("ALTER TABLE tasks ADD COLUMN notice_segment_type TEXT")
     conn.commit()
 
-    search_cols = {row['name'] for row in conn.execute("PRAGMA table_info('search_results')").fetchall()}
-    if 'area_id' not in search_cols:
-        conn.execute('ALTER TABLE search_results ADD COLUMN area_id TEXT')
+    search_cols = {row["name"] for row in conn.execute("PRAGMA table_info('search_results')").fetchall()}
+    if "area_id" not in search_cols:
+        conn.execute("ALTER TABLE search_results ADD COLUMN area_id TEXT")
         conn.commit()
 
     _dedupe_accounts_uid_openid(conn)
-    conn.execute(
-        '''
+    conn.execute("""
         CREATE UNIQUE INDEX IF NOT EXISTS idx_accounts_uid_openid_unique
         ON accounts(uid, openid)
         WHERE uid IS NOT NULL AND openid IS NOT NULL AND uid != '' AND openid != ''
-        '''
-    )
+        """)
     conn.commit()
 
 
 def _dedupe_accounts_uid_openid(conn: sqlite3.Connection) -> None:
-    duplicate_groups = conn.execute(
-        '''
+    duplicate_groups = conn.execute("""
         SELECT uid, openid, MAX(id) AS keep_id
         FROM accounts
         WHERE uid IS NOT NULL AND openid IS NOT NULL AND uid != '' AND openid != ''
         GROUP BY uid, openid
         HAVING COUNT(1) > 1
-        '''
-    ).fetchall()
+        """).fetchall()
     for group in duplicate_groups:
         conn.execute(
-            'DELETE FROM accounts WHERE uid = ? AND openid = ? AND id != ?',
-            (group['uid'], group['openid'], group['keep_id']),
+            "DELETE FROM accounts WHERE uid = ? AND openid = ? AND id != ?",
+            (group["uid"], group["openid"], group["keep_id"]),
         )
 
 
 def get_setting(conn: sqlite3.Connection, key: str, default: str) -> str:
-    row = conn.execute('SELECT value FROM settings WHERE key = ?', (key,)).fetchone()
+    row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
     if row is None:
         return default
-    return row['value']
+    return row["value"]
 
 
 def set_setting(conn: sqlite3.Connection, key: str, value: str) -> None:
     conn.execute(
-        'INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+        "INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
         (key, value),
     )
     conn.commit()

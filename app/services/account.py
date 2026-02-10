@@ -9,7 +9,7 @@ account_repo = AccountRepository()
 
 
 def _extract_token(cookie: str) -> str:
-    '''不需要做提取，直接返回整个 Cookie'''
+    """不需要做提取，直接返回整个 Cookie"""
     return cookie
 
 
@@ -18,9 +18,9 @@ def list_accounts(conn) -> List[dict]:
     accounts = []
     for row in rows:
         item = dict(row)
-        item['masked_uid'] = _mask_mid(item.get('uid'))
-        item['masked_openid'] = _mask_mid(item.get('openid'))
-        item['token_expiry'] = _expiry_time(item.get('last_checked'))
+        item["masked_uid"] = _mask_mid(item.get("uid"))
+        item["masked_openid"] = _mask_mid(item.get("openid"))
+        item["token_expiry"] = _expiry_time(item.get("last_checked"))
         accounts.append(item)
     return accounts
 
@@ -30,7 +30,7 @@ def get_account(conn, account_id: int) -> dict | None:
     if not row:
         return None
     item = dict(row)
-    item['token_expiry'] = _expiry_time(item.get('last_checked'))
+    item["token_expiry"] = _expiry_time(item.get("last_checked"))
     return item
 
 
@@ -44,7 +44,9 @@ def create_account_from_scan(conn, uid: str, openid: str, cookie: str, name: str
         account_repo.update_scan_account(conn, account_id, name=name, cookie=cookie, token=_extract_token(cookie))
         return account_id
 
-    return account_repo.create_from_scan(conn, uid=uid, openid=openid, name=name, cookie=cookie, token=_extract_token(cookie))
+    return account_repo.create_from_scan(
+        conn, uid=uid, openid=openid, name=name, cookie=cookie, token=_extract_token(cookie)
+    )
 
 
 def update_account_name(conn, account_id: int, name: str) -> None:
@@ -61,10 +63,10 @@ def update_account_cookie_by_uid_openid(conn, account_id: int) -> None:
     row = account_repo.get_by_id(conn, account_id)
     if not row:
         return
-    uid = row.get('uid')
-    openid = row.get('openid')
+    uid = row.get("uid")
+    openid = row.get("openid")
     if not uid or not openid:
-        raise RuntimeError('uid/openid missing for account')
+        raise RuntimeError("uid/openid missing for account")
     cookie = refresh_cookie_with_uid_openid(uid, openid)
     update_account_cookie(conn, account_id, cookie)
 
@@ -90,7 +92,7 @@ def update_account_usage(conn, account_id: int, used: int) -> None:
     if usage is None:
         return
     daily_used, daily_date = usage
-    today = datetime.now().strftime('%Y-%m-%d')
+    today = datetime.now().strftime("%Y-%m-%d")
     if daily_date != today:
         daily_used = 0
     daily_used += used
@@ -102,7 +104,7 @@ def account_daily_remaining(conn, account_id: int, daily_limit: int) -> int:
     if usage is None:
         return 0
     daily_used, daily_date = usage
-    today = datetime.now().strftime('%Y-%m-%d')
+    today = datetime.now().strftime("%Y-%m-%d")
     if daily_date != today:
         daily_used = 0
     return max(daily_limit - daily_used, 0)
@@ -111,7 +113,7 @@ def account_daily_remaining(conn, account_id: int, daily_limit: int) -> int:
 def _dummy_logger():
     import logging
 
-    logger = logging.getLogger('account-refresh')
+    logger = logging.getLogger("account-refresh")
     if not logger.handlers:
         logger.addHandler(logging.NullHandler())
     return logger
@@ -119,7 +121,7 @@ def _dummy_logger():
 
 def _mask_mid(value: str | None) -> str:
     if not value:
-        return ''
+        return ""
     value = str(value)
     if len(value) <= 7:
         return value
@@ -128,11 +130,11 @@ def _mask_mid(value: str | None) -> str:
 
 def _expiry_time(ts: str | None) -> str:
     if not ts:
-        return '--'
+        return "--"
     try:
         dt = datetime.fromisoformat(ts)
         base = datetime(dt.year, dt.month, dt.day)
         expiry = base + timedelta(days=7)
-        return expiry.strftime('%Y-%m-%d %H:%M')
+        return expiry.strftime("%Y-%m-%d %H:%M")
     except Exception:
-        return '--'
+        return "--"
