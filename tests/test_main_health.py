@@ -63,6 +63,21 @@ class MainHealthTests(unittest.TestCase):
             self.assertIn("content_id", resp.text)
             self.assertIn(f"cid-{task_id}", resp.text)
 
+    def test_task_template_endpoints(self) -> None:
+        with TestClient(app) as client:
+            list_resp = client.get("/task-templates")
+            self.assertEqual(list_resp.status_code, 200)
+            items = list_resp.json().get("items", [])
+            self.assertTrue(len(items) >= 1)
+            template_id = items[0]["template_id"]
+
+            create_resp = client.post(
+                f"/tasks/from-template/{template_id}",
+                data={"enabled": "true"},
+                follow_redirects=False,
+            )
+            self.assertEqual(create_resp.status_code, 303)
+
 
 if __name__ == "__main__":
     unittest.main()

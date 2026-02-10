@@ -30,6 +30,7 @@ from app.services.downloads import (
 from app.services.metrics import snapshot as metrics_snapshot
 from app.services.scan_login import check_scan, get_scan, public_scan_payload, start_scan
 from app.services.scheduler import scheduler_is_running, scheduler_refresh, scheduler_start
+from app.services.task_templates import get_template, list_templates
 from app.services.tasks import (
     create_task,
     delete_task,
@@ -202,6 +203,35 @@ def tasks_page(request: Request):
     with get_db() as conn:
         tasks = list_tasks(conn)
     return TEMPLATES.TemplateResponse("tasks.html", {"request": request, "tasks": tasks})
+
+
+@app.get("/task-templates")
+def task_templates():
+    return {"items": list_templates()}
+
+
+@app.post("/tasks/from-template/{template_id}")
+def task_create_from_template(template_id: str, enabled: bool = Form(True)):
+    template = get_template(template_id)
+    if not template:
+        raise HTTPException(status_code=404, detail="template not found")
+    with get_db() as conn:
+        create_task(
+            conn,
+            name=template["name"],
+            keyword=template["keyword"],
+            filter_condition=int(template["filter_condition"]),
+            area_ids=str(template["area_ids"]),
+            time_option=int(template["time_option"]),
+            search_type=int(template["search_type"]),
+            info_type=str(template["info_type"]),
+            notice_segment_type=str(template["notice_segment_type"]),
+            page_size=int(template["page_size"]),
+            download_dir=str(template["download_dir"]),
+            enabled=enabled,
+        )
+    scheduler_refresh()
+    return RedirectResponse(url="/tasks", status_code=303)
 
 
 @app.get("/settings")
