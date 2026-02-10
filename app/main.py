@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+from datetime import datetime
 from io import StringIO
 from pathlib import Path
 
@@ -216,20 +217,47 @@ def task_create_from_template(template_id: str, enabled: bool = Form(True)):
     if not template:
         raise HTTPException(status_code=404, detail="template not found")
     with get_db() as conn:
-        create_task(
-            conn,
-            name=template["name"],
-            keyword=template["keyword"],
-            filter_condition=int(template["filter_condition"]),
-            area_ids=str(template["area_ids"]),
-            time_option=int(template["time_option"]),
-            search_type=int(template["search_type"]),
-            info_type=str(template["info_type"]),
-            notice_segment_type=str(template["notice_segment_type"]),
-            page_size=int(template["page_size"]),
-            download_dir=str(template["download_dir"]),
-            enabled=enabled,
-        )
+        row = conn.execute(
+            """
+            SELECT id FROM tasks
+            WHERE name = ? AND keyword = ? AND filter_condition = ? AND area_ids = ?
+              AND time_option = ? AND search_type = ? AND ifnull(info_type, '') = ?
+              AND ifnull(notice_segment_type, '') = ?
+            ORDER BY id DESC
+            LIMIT 1
+            """,
+            (
+                template["name"],
+                template["keyword"],
+                int(template["filter_condition"]),
+                str(template["area_ids"]),
+                int(template["time_option"]),
+                int(template["search_type"]),
+                str(template["info_type"]),
+                str(template["notice_segment_type"]),
+            ),
+        ).fetchone()
+        if row:
+            conn.execute(
+                "UPDATE tasks SET enabled = ?, updated_at = ? WHERE id = ?",
+                (1 if enabled else 0, datetime.now().isoformat(timespec="seconds"), int(row["id"])),
+            )
+            conn.commit()
+        else:
+            create_task(
+                conn,
+                name=template["name"],
+                keyword=template["keyword"],
+                filter_condition=int(template["filter_condition"]),
+                area_ids=str(template["area_ids"]),
+                time_option=int(template["time_option"]),
+                search_type=int(template["search_type"]),
+                info_type=str(template["info_type"]),
+                notice_segment_type=str(template["notice_segment_type"]),
+                page_size=int(template["page_size"]),
+                download_dir=str(template["download_dir"]),
+                enabled=enabled,
+            )
     scheduler_refresh()
     return RedirectResponse(url="/tasks", status_code=303)
 

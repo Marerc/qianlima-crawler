@@ -5,7 +5,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 import app.main as main_mod
-from app.db import get_db
+from app.db import get_db, init_db
 from app.main import app
 
 
@@ -74,14 +74,31 @@ class MainHealthTests(unittest.TestCase):
             self.assertTrue(len(items) >= 1)
             template_id = items[0]["template_id"]
 
+            with get_db() as conn:
+                before_count = int(conn.execute("SELECT COUNT(1) AS c FROM tasks").fetchone()["c"])
             create_resp = client.post(
                 f"/tasks/from-template/{template_id}",
                 data={"enabled": "true"},
                 follow_redirects=False,
             )
             self.assertEqual(create_resp.status_code, 303)
+            with get_db() as conn:
+                mid_count = int(conn.execute("SELECT COUNT(1) AS c FROM tasks").fetchone()["c"])
+
+            create_resp2 = client.post(
+                f"/tasks/from-template/{template_id}",
+                data={"enabled": "true"},
+                follow_redirects=False,
+            )
+            self.assertEqual(create_resp2.status_code, 303)
+            with get_db() as conn:
+                after_count = int(conn.execute("SELECT COUNT(1) AS c FROM tasks").fetchone()["c"])
+
+        self.assertIn(mid_count - before_count, (0, 1))
+        self.assertEqual(after_count, mid_count)
 
     def test_files_access_token(self) -> None:
+        init_db()
         original_config = main_mod.CONFIG
         main_mod.CONFIG = replace(original_config, files_access_token="secret-token")
         try:
