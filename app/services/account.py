@@ -3,6 +3,10 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import List
 
+from app.repositories.account_repo import AccountRepository
+
+account_repo = AccountRepository()
+
 
 def _extract_token(cookie: str) -> str:
     '''不需要做提取，直接返回整个 Cookie'''
@@ -10,9 +14,8 @@ def _extract_token(cookie: str) -> str:
 
 
 def list_accounts(conn) -> List[dict]:
-    rows = conn.execute('SELECT * FROM accounts ORDER BY id DESC').fetchall()
+    rows = account_repo.list_all(conn)
     accounts = []
-    now = datetime.now()
     for row in rows:
         item = dict(row)
         item['masked_uid'] = _mask_mid(item.get('uid'))
@@ -23,7 +26,7 @@ def list_accounts(conn) -> List[dict]:
 
 
 def get_account(conn, account_id: int) -> dict | None:
-    row = conn.execute('SELECT * FROM accounts WHERE id = ?', (account_id,)).fetchone()
+    row = account_repo.get_by_id(conn, account_id)
     if not row:
         return None
     item = dict(row)
@@ -32,63 +35,34 @@ def get_account(conn, account_id: int) -> dict | None:
 
 
 def create_account(conn, name: str, cookie: str, enabled: bool = True) -> None:
-    now = datetime.now().isoformat(timespec='seconds')
-    conn.execute(
-        'INSERT INTO accounts(name, cookie, token, enabled, last_checked) VALUES(?, ?, ?, ?, ?)',
-        (name, cookie, _extract_token(cookie), 1 if enabled else 0, now),
-    )
-    conn.commit()
+    account_repo.create(conn, name=name, cookie=cookie, token=_extract_token(cookie), enabled=enabled)
 
 
 def create_account_from_scan(conn, uid: str, openid: str, cookie: str, name: str) -> int:
-    now = datetime.now().isoformat(timespec='seconds')
-    row = conn.execute(
-        'SELECT id FROM accounts WHERE uid = ? AND openid = ? ORDER BY id DESC LIMIT 1',
-        (uid, openid),
-    ).fetchone()
-    if row:
-        account_id = int(row['id'])
-        conn.execute(
-            '''
-            UPDATE accounts
-            SET name = ?, cookie = ?, token = ?, enabled = 1, last_checked = ?, last_error = NULL
-            WHERE id = ?
-            ''',
-            (name, cookie, _extract_token(cookie), now, account_id),
-        )
-        conn.commit()
+    account_id = account_repo.find_id_by_uid_openid(conn, uid, openid)
+    if account_id is not None:
+        account_repo.update_scan_account(conn, account_id, name=name, cookie=cookie, token=_extract_token(cookie))
         return account_id
 
-    cursor = conn.execute(
-        'INSERT INTO accounts(name, cookie, uid, openid, token, enabled, last_checked) VALUES(?, ?, ?, ?, ?, ?, ?)',
-        (name, cookie, uid, openid, _extract_token(cookie), 1, now),
-    )
-    conn.commit()
-    return int(cursor.lastrowid)
+    return account_repo.create_from_scan(conn, uid=uid, openid=openid, name=name, cookie=cookie, token=_extract_token(cookie))
 
 
 def update_account_name(conn, account_id: int, name: str) -> None:
-    conn.execute('UPDATE accounts SET name = ? WHERE id = ?', (name, account_id))
-    conn.commit()
+    account_repo.update_name(conn, account_id, name)
 
 
 def update_account_cookie(conn, account_id: int, cookie: str) -> None:
-    now = datetime.now().isoformat(timespec='seconds')
-    conn.execute(
-        'UPDATE accounts SET cookie = ?, token = ?, last_checked = ?, last_error = NULL WHERE id = ?',
-        (cookie, _extract_token(cookie), now, account_id),
-    )
-    conn.commit()
+    account_repo.update_cookie(conn, account_id, cookie, _extract_token(cookie))
 
 
 def update_account_cookie_by_uid_openid(conn, account_id: int) -> None:
     from app.services.scan_login import refresh_cookie_with_uid_openid
 
-    row = conn.execute('SELECT uid, openid FROM accounts WHERE id = ?', (account_id,)).fetchone()
+    row = account_repo.get_by_id(conn, account_id)
     if not row:
         return
-    uid = row['uid']
-    openid = row['openid']
+    uid = row.get('uid')
+    openid = row.get('openid')
     if not uid or not openid:
         raise RuntimeError('uid/openid missing for account')
     cookie = refresh_cookie_with_uid_openid(uid, openid)
@@ -96,13 +70,11 @@ def update_account_cookie_by_uid_openid(conn, account_id: int) -> None:
 
 
 def toggle_account(conn, account_id: int) -> None:
-    conn.execute('UPDATE accounts SET enabled = CASE enabled WHEN 1 THEN 0 ELSE 1 END WHERE id = ?', (account_id,))
-    conn.commit()
+    account_repo.toggle_enabled(conn, account_id)
 
 
 def delete_account(conn, account_id: int) -> None:
-    conn.execute('DELETE FROM accounts WHERE id = ?', (account_id,))
-    conn.commit()
+    account_repo.delete(conn, account_id)
 
 
 def refresh_account(conn, account_id: int) -> None:
@@ -110,31 +82,27 @@ def refresh_account(conn, account_id: int) -> None:
 
 
 def pick_enabled_account(conn) -> dict | None:
-    row = conn.execute('SELECT * FROM accounts WHERE enabled = 1 ORDER BY id ASC').fetchone()
-    return dict(row) if row else None
+    return account_repo.pick_first_enabled(conn)
 
 
 def update_account_usage(conn, account_id: int, used: int) -> None:
-    row = conn.execute('SELECT daily_used, daily_date FROM accounts WHERE id = ?', (account_id,)).fetchone()
-    if not row:
+    usage = account_repo.get_daily_usage(conn, account_id)
+    if usage is None:
         return
+    daily_used, daily_date = usage
     today = datetime.now().strftime('%Y-%m-%d')
-    daily_used = row['daily_used'] or 0
-    daily_date = row['daily_date']
     if daily_date != today:
         daily_used = 0
     daily_used += used
-    conn.execute('UPDATE accounts SET daily_used = ?, daily_date = ? WHERE id = ?', (daily_used, today, account_id))
-    conn.commit()
+    account_repo.update_daily_usage(conn, account_id, daily_used, today)
 
 
 def account_daily_remaining(conn, account_id: int, daily_limit: int) -> int:
-    row = conn.execute('SELECT daily_used, daily_date FROM accounts WHERE id = ?', (account_id,)).fetchone()
-    if not row:
+    usage = account_repo.get_daily_usage(conn, account_id)
+    if usage is None:
         return 0
+    daily_used, daily_date = usage
     today = datetime.now().strftime('%Y-%m-%d')
-    daily_used = row['daily_used'] or 0
-    daily_date = row['daily_date']
     if daily_date != today:
         daily_used = 0
     return max(daily_limit - daily_used, 0)

@@ -46,6 +46,7 @@
   - 现状：SQL 分散在多个 service 文件。
   - 风险：查询逻辑重复，变更成本高。
   - 建议：按聚合拆分仓储（AccountRepo/TaskRepo/RunRepo/...）。
+  - 进展：已新增 `app/repositories`，并完成 `account/tasks/runs/search_results` 主链路迁移；剩余 `downloads/scan/detail&attachment state` 待迁移。
 
 - [ ] 引入统一配置模型
   - 建议使用 `pydantic-settings` 或同等方案：

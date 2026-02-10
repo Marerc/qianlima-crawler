@@ -1,0 +1,68 @@
+from __future__ import annotations
+
+from datetime import datetime
+
+
+class RunRepository:
+    def list_by_task(self, conn, task_id: int, limit: int = 20) -> list[dict]:
+        rows = conn.execute('SELECT * FROM runs WHERE task_id = ? ORDER BY id DESC LIMIT ?', (task_id, limit)).fetchall()
+        return [dict(row) for row in rows]
+
+    def add_running(self, conn, task_id: int) -> int:
+        now = datetime.now().isoformat(timespec='seconds')
+        cursor = conn.execute(
+            'INSERT INTO runs(task_id, started_at, status, stop_requested) VALUES(?, ?, ?, ?)',
+            (task_id, now, 'running', 0),
+        )
+        run_id = int(cursor.lastrowid)
+        self.upsert_task_state(conn, task_id, 'running', run_id, now)
+        conn.commit()
+        return run_id
+
+    def finish(self, conn, run_id: int, status: str, message: str, new_count: int, downloaded_count: int) -> None:
+        finished = datetime.now().isoformat(timespec='seconds')
+        conn.execute(
+            'UPDATE runs SET finished_at = ?, status = ?, message = ?, new_count = ?, downloaded_count = ? WHERE id = ?',
+            (finished, status, message, new_count, downloaded_count, run_id),
+        )
+        task_id = self.get_task_id_by_run(conn, run_id)
+        if task_id is not None:
+            self.upsert_task_state(conn, task_id, status, run_id, finished)
+        conn.commit()
+
+    def get_task_id_by_run(self, conn, run_id: int) -> int | None:
+        row = conn.execute('SELECT task_id FROM runs WHERE id = ?', (run_id,)).fetchone()
+        if not row:
+            return None
+        return int(row['task_id'])
+
+    def find_running_run_id(self, conn, task_id: int) -> int | None:
+        row = conn.execute(
+            'SELECT id FROM runs WHERE task_id = ? AND status = ? ORDER BY id DESC LIMIT 1',
+            (task_id, 'running'),
+        ).fetchone()
+        if not row:
+            return None
+        return int(row['id'])
+
+    def request_stop(self, conn, run_id: int) -> None:
+        conn.execute('UPDATE runs SET stop_requested = 1 WHERE id = ?', (run_id,))
+
+    def get_stop_requested(self, conn, run_id: int) -> bool:
+        row = conn.execute('SELECT stop_requested FROM runs WHERE id = ?', (run_id,)).fetchone()
+        return bool(row and row['stop_requested'])
+
+    def get_task_state(self, conn, task_id: int) -> dict | None:
+        row = conn.execute('SELECT status, last_run_id FROM task_state WHERE task_id = ?', (task_id,)).fetchone()
+        return dict(row) if row else None
+
+    def upsert_task_state(self, conn, task_id: int, status: str, last_run_id: int, updated_at: str) -> None:
+        conn.execute(
+            '''
+            INSERT INTO task_state(task_id, status, last_run_id, updated_at)
+            VALUES(?, ?, ?, ?)
+            ON CONFLICT(task_id) DO UPDATE SET status = excluded.status, last_run_id = excluded.last_run_id,
+            updated_at = excluded.updated_at
+            ''',
+            (task_id, status, last_run_id, updated_at),
+        )

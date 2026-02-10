@@ -9,6 +9,11 @@ import requests
 from markdownify import markdownify as md
 
 from app.db import get_db
+from app.repositories.run_repo import RunRepository
+from app.repositories.search_repo import SearchResultRepository
+
+run_repo = RunRepository()
+search_repo = SearchResultRepository()
 
 
 class QianlimaSession:
@@ -146,11 +151,7 @@ class QianlimaCrawler:
 
     def _get_existing_ids(self, task_id: int, keyword: str) -> Set[str]:
         with get_db() as conn:
-            rows = conn.execute(
-                'SELECT content_id FROM search_results WHERE task_id = ? AND keyword = ?',
-                (task_id, keyword),
-            ).fetchall()
-        return {str(row['content_id']) for row in rows}
+            return search_repo.list_content_ids(conn, task_id, keyword)
 
     def search_with_incremental(
         self,
@@ -459,8 +460,7 @@ class QianlimaCrawler:
 
 def _is_stop_requested(run_id: int) -> bool:
     with get_db() as conn:
-        row = conn.execute('SELECT stop_requested FROM runs WHERE id = ?', (run_id,)).fetchone()
-        return bool(row and row['stop_requested'])
+        return run_repo.get_stop_requested(conn, run_id)
 
 
 def _get_detail_state(task_id: int, content_id: str) -> Optional[Dict[str, Any]]:
@@ -535,69 +535,18 @@ def _mark_attachment_done(attachment_id: int) -> None:
 
 
 def _upsert_search_results(task_id: int, keyword: str, results: List[Dict[str, Any]]) -> None:
-    now = datetime.now().isoformat(timespec='seconds')
-    rows = []
-    for row in results:
-        rows.append(
-            (
-                task_id,
-                keyword,
-                str(row.get('contentId', '')),
-                str(row.get('areaId', '')),
-                row.get('title', ''),
-                row.get('areaName', ''),
-                row.get('updateTime', ''),
-                row.get('amountUnit', ''),
-                0,
-                now,
-            )
-        )
-    if not rows:
-        return
     with get_db() as conn:
-        conn.executemany(
-            '''
-            INSERT INTO search_results(task_id, keyword, content_id, area_id, title, area_name, update_time, amount_unit, downloaded, updated_at)
-            VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(task_id, content_id) DO UPDATE SET
-              keyword = excluded.keyword,
-              area_id = excluded.area_id,
-              title = excluded.title,
-              area_name = excluded.area_name,
-              update_time = excluded.update_time,
-              amount_unit = excluded.amount_unit,
-              downloaded = excluded.downloaded,
-              updated_at = excluded.updated_at
-            ''',
-            rows,
-        )
-        conn.commit()
+        search_repo.upsert_many(conn, task_id, keyword, results)
 
 
 def _mark_search_result_downloaded(task_id: int, content_id: str, downloaded: bool) -> None:
-    now = datetime.now().isoformat(timespec='seconds')
     with get_db() as conn:
-        conn.execute(
-            '''
-            UPDATE search_results SET downloaded = ?, updated_at = ?
-            WHERE task_id = ? AND content_id = ?
-            ''',
-            (1 if downloaded else 0, now, task_id, str(content_id)),
-        )
-        conn.commit()
+        search_repo.mark_downloaded(conn, task_id, content_id, downloaded)
 
 
 def _list_pending_results(task_id: int, keyword: str) -> List[Dict[str, Any]]:
     with get_db() as conn:
-        rows = conn.execute(
-            '''
-            SELECT content_id, area_id FROM search_results
-            WHERE task_id = ? AND keyword = ? AND downloaded = 0
-            ORDER BY update_time DESC, id DESC
-            ''',
-            (task_id, keyword),
-        ).fetchall()
-    return [dict(row) for row in rows]
+        return search_repo.list_pending(conn, task_id, keyword)
 
 
 def _upsert_downloaded_item(task_id: int, content_id: str, detail_data: Dict[str, Any], folder_name: str) -> None:
