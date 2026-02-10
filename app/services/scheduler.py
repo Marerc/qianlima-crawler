@@ -10,6 +10,7 @@ from apscheduler.triggers.interval import IntervalTrigger
 
 from app.config import get_config
 from app.db import get_db, get_setting
+from app.errors import AppError, AuthError, DataError, NetworkError, StopRequestedError, StorageError
 from app.logging_utils import get_logger
 from app.services.account import pick_account_for_run, update_account_usage
 from app.services.crawler import QianlimaCrawler, QianlimaSession
@@ -126,6 +127,15 @@ def run_task_execute(task_id: int, run_id: int) -> None:
             finish_run(
                 conn, run_id, result["status"], result["message"], result["new_count"], result["downloaded_count"]
             )
+    except AuthError as exc:
+        with get_db() as conn:
+            finish_run(conn, run_id, "failed", f"[auth_error] {exc}", 0, 0)
+    except NetworkError as exc:
+        with get_db() as conn:
+            finish_run(conn, run_id, "failed", f"[network_error] {exc}", 0, 0)
+    except (DataError, StorageError, StopRequestedError, AppError) as exc:
+        with get_db() as conn:
+            finish_run(conn, run_id, "failed", f"[{exc.code}] {exc}", 0, 0)
     except Exception as exc:
         with get_db() as conn:
             finish_run(conn, run_id, "failed", str(exc), 0, 0)

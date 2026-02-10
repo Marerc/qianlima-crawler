@@ -11,6 +11,7 @@ from markdownify import markdownify as md
 
 from app.config import get_config
 from app.db import get_db
+from app.errors import AuthError, NetworkError
 from app.repositories.crawl_state_repo import CrawlStateRepository
 from app.repositories.run_repo import RunRepository
 from app.repositories.search_repo import SearchResultRepository
@@ -70,7 +71,7 @@ class QianlimaSession:
                 response = self.session.get(url, params=params, timeout=timeout)
                 if response.status_code == 401:
                     self.logger.warning("%s: Cookie invalid (401)", error_msg)
-                    raise ValueError("Cookie invalid or expired")
+                    raise AuthError("cookie invalid or expired")
                 response.raise_for_status()
                 data = response.json()
                 if data.get("code") != 200:
@@ -80,7 +81,7 @@ class QianlimaSession:
             except requests.exceptions.RequestException as exc:
                 if attempt >= max_retries:
                     self.logger.error("%s: %s", error_msg, exc)
-                    return None
+                    raise NetworkError(str(exc))
                 wait_s = backoff * (2 ** (attempt - 1))
                 self.logger.warning("%s: retry %s/%s in %.2fs due to %s", error_msg, attempt, max_retries, wait_s, exc)
                 time.sleep(wait_s)

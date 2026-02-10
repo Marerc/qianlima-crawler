@@ -1,8 +1,24 @@
 from __future__ import annotations
 
+import json
 import logging
 import os
 from datetime import datetime
+
+
+class JsonFormatter(logging.Formatter):
+    def format(self, record: logging.LogRecord) -> str:
+        payload = {
+            "ts": datetime.utcnow().isoformat(timespec="seconds") + "Z",
+            "logger": record.name,
+            "level": record.levelname,
+            "message": record.getMessage(),
+        }
+        for key in ("task_id", "run_id", "account_id", "content_id", "stage", "status", "cost_ms", "error_code"):
+            value = getattr(record, key, None)
+            if value is not None:
+                payload[key] = value
+        return json.dumps(payload, ensure_ascii=False)
 
 
 def get_logger(log_dir: str, name: str) -> logging.Logger:
@@ -13,7 +29,9 @@ def get_logger(log_dir: str, name: str) -> logging.Logger:
     logger.setLevel(logging.INFO)
     today = datetime.now().strftime("%Y-%m-%d")
     file_path = os.path.join(log_dir, f"{today}-{name}.log")
-    formatter = logging.Formatter("%(asctime)s - %(name)s - %(levelname)s - %(message)s")
+    formatter: logging.Formatter = JsonFormatter()
+    if os.getenv("APP_LOG_JSON", "1").strip() in {"0", "false", "False"}:
+        formatter = logging.Formatter("%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 
     file_handler = logging.FileHandler(file_path, encoding="utf-8")
     file_handler.setFormatter(formatter)
