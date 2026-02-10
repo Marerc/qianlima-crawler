@@ -40,27 +40,31 @@ def scheduler_refresh() -> None:
             '''
         ).fetchall()
 
-    existing_ids = {job.id for job in scheduler.get_jobs()}
-    for job_id in existing_ids:
-        scheduler.remove_job(job_id)
-
+    desired_jobs: dict[str, object] = {}
     for schedule in schedules:
         if not schedule['task_enabled']:
             continue
         task_id = schedule['task_id']
         job_id = f'task-{task_id}'
-        if schedule['kind'] == 'interval':
-            seconds = int(schedule['interval_seconds'] or 0)
-            if seconds <= 0:
-                continue
-            trigger = IntervalTrigger(seconds=seconds)
-        else:
-            cron_expr = schedule['cron_expr'] or ''
-            parts = cron_expr.split()
-            if len(parts) != 5:
-                continue
-            trigger = CronTrigger(minute=parts[0], hour=parts[1], day=parts[2], month=parts[3], day_of_week=parts[4])
-        scheduler.add_job(lambda tid=task_id: start_task(tid, manual=False), trigger=trigger, id=job_id)
+        trigger = _build_trigger(schedule)
+        if trigger is None:
+            continue
+        desired_jobs[job_id] = (task_id, trigger)
+
+    existing_ids = {job.id for job in scheduler.get_jobs()}
+    desired_ids = set(desired_jobs.keys())
+
+    for job_id in existing_ids - desired_ids:
+        scheduler.remove_job(job_id)
+
+    for job_id, payload in desired_jobs.items():
+        task_id, trigger = payload
+        scheduler.add_job(
+            lambda tid=task_id: start_task(tid, manual=False),
+            trigger=trigger,
+            id=job_id,
+            replace_existing=True,
+        )
 
 
 def start_task(task_id: int, manual: bool = False) -> None:
@@ -143,6 +147,20 @@ def _parse_keywords(raw: str) -> list[str]:
 def _safe_name(value: str) -> str:
     value = value or 'task'
     return ''.join(c for c in value if c.isalnum() or c in (' ', '-', '_')).strip() or 'task'
+
+
+def _build_trigger(schedule) -> IntervalTrigger | CronTrigger | None:
+    if schedule['kind'] == 'interval':
+        seconds = int(schedule['interval_seconds'] or 0)
+        if seconds <= 0:
+            return None
+        return IntervalTrigger(seconds=seconds)
+
+    cron_expr = schedule['cron_expr'] or ''
+    parts = cron_expr.split()
+    if len(parts) != 5:
+        return None
+    return CronTrigger(minute=parts[0], hour=parts[1], day=parts[2], month=parts[3], day_of_week=parts[4])
 
 
 def _resolve_download_paths(download_root: str, task_download_dir: str, task_name: str) -> tuple[Path, Path]:

@@ -59,7 +59,7 @@
   - 阶段建议：`search -> deduplicate -> detail_fetch -> render -> attachment_download -> persist`
   - 收益：后续可扩展“只抓取不下载”、“只补附件”、“并发下载”等模式。
 
-- [ ] 为任务执行引入显式状态机
+- [x] 为任务执行引入显式状态机
   - 现状：`running/stopping/stopped/failed/success` 由多处写入。
   - 风险：状态跃迁不一致。
   - 建议：定义合法跃迁表与统一状态更新入口。
@@ -79,7 +79,7 @@
 - [x] 增加下载与请求重试策略
   - 建议：指数退避 + 最大重试次数 + 可配置超时。
 
-- [ ] 增强 APScheduler 作业管理
+- [x] 增强 APScheduler 作业管理
   - 建议：作业 ID 命名规范、刷新差异更新（而非全删全建）、启动恢复策略。
 
 ## P2（可观测性与运维）

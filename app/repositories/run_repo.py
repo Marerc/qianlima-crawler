@@ -3,6 +3,16 @@ from __future__ import annotations
 from datetime import datetime
 
 
+ALLOWED_TRANSITIONS: dict[str, set[str]] = {
+    'idle': {'running'},
+    'running': {'running', 'stopping', 'success', 'failed', 'stopped'},
+    'stopping': {'stopping', 'success', 'failed', 'stopped'},
+    'success': {'running'},
+    'failed': {'running'},
+    'stopped': {'running'},
+}
+
+
 class RunRepository:
     def list_by_task(self, conn, task_id: int, limit: int = 20) -> list[dict]:
         rows = conn.execute('SELECT * FROM runs WHERE task_id = ? ORDER BY id DESC LIMIT ?', (task_id, limit)).fetchall()
@@ -57,6 +67,10 @@ class RunRepository:
         return dict(row) if row else None
 
     def upsert_task_state(self, conn, task_id: int, status: str, last_run_id: int, updated_at: str) -> None:
+        current = self.get_task_state(conn, task_id)
+        current_status = current.get('status') if current else 'idle'
+        if not self._can_transition(current_status, status):
+            return
         conn.execute(
             '''
             INSERT INTO task_state(task_id, status, last_run_id, updated_at)
@@ -66,3 +80,9 @@ class RunRepository:
             ''',
             (task_id, status, last_run_id, updated_at),
         )
+
+    def _can_transition(self, current: str, target: str) -> bool:
+        if current == target:
+            return True
+        allowed = ALLOWED_TRANSITIONS.get(current, set())
+        return target in allowed
