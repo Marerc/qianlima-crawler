@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="panel">
+  <h2>Scan Login</h2>
+  {% if scan.status == 'pending' %}
+    <p>请使用微信扫码登录，系统会自动检测扫码状态。</p>
+    <div class="qr-box">
+      <img src="/qr/{{ scan.ticket }}.png" alt="QR Code" />
+    </div>
+    <div class="inline">
+      <span class="note">等待扫码...</span>
+      <a class="link" href="/accounts">返回</a>
+    </div>
+  {% elif scan.status == 'success' %}
+    <p>扫码成功，请确认账号名称。</p>
+    <div class="detail">
+      <div><strong>UID:</strong> {{ scan.uid }}</div>
+      <div><strong>OpenID:</strong> {{ scan.openid }}</div>
+      <div><strong>Account ID:</strong> {{ scan.account_id }}</div>
+    </div>
+    <form method="post" action="/accounts/{{ scan.account_id }}/name" class="form-grid">
+      <label>Name
+        <input name="name" value="{{ scan.name or ('uid-' ~ scan.uid) }}" />
+      </label>
+      <button type="submit">保存名称</button>
+    </form>
+    <a class="link" href="/accounts">返回账号列表</a>
+  {% else %}
+    <p>扫码失败：{{ scan.error or '未知错误' }}</p>
+    <a class="link" href="/accounts">返回</a>
+  {% endif %}
+</section>
+
+{% if scan.status == 'pending' %}
+<script>
+  const scanId = "{{ scan_id }}";
+  const poll = async () => {
+    try {
+      const resp = await fetch(`/accounts/scan/${scanId}/status`, { cache: 'no-store' });
+      const data = await resp.json();
+      if (data.status === 'success' || data.status === 'error') {
+        window.location.href = `/accounts/scan/${scanId}`;
+        return;
+      }
+    } catch (e) {
+      // ignore
+    }
+    setTimeout(poll, 2000);
+  };
+  setTimeout(poll, 1500);
+</script>
+{% endif %}
+{% endblock %}

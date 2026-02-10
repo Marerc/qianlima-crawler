@@ -1,0 +1,192 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="panel">
+  <div class="inline" style="justify-content: space-between; align-items: center;">
+    <h2>Task List</h2>
+    <button id="open-task-modal">Create Task</button>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th>ID</th>
+        <th>Name</th>
+        <th>Keyword</th>
+        <th>Enabled</th>
+        <th>Schedule</th>
+        <th>Status</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for task in tasks %}
+      <tr data-task-id="{{ task.id }}">
+        <td>{{ task.id }}</td>
+        <td><a href="/tasks/{{ task.id }}">{{ task.name }}</a></td>
+        <td>{{ task.keyword }}</td>
+        <td>{{ 'Yes' if task.enabled else 'No' }}</td>
+        <td>
+          {% if task.kind %}
+            {{ task.kind }}
+            {% if task.kind == 'cron' %}
+              ({{ task.cron_expr }})
+            {% else %}
+              ({{ task.interval_seconds }}s)
+            {% endif %}
+          {% else %}
+            --
+          {% endif %}
+        </td>
+        <td class="task-status">{{ task.run_status or 'idle' }}</td>
+        <td>
+          <form method="post" action="/tasks/{{ task.id }}/toggle">
+            <button type="submit">Toggle</button>
+          </form>
+          {% if task.run_status == 'running' or task.run_status == 'stopping' %}
+          <form method="post" action="/tasks/{{ task.id }}/stop">
+            <button type="submit">Stop</button>
+          </form>
+          {% else %}
+          <form method="post" action="/tasks/{{ task.id }}/run">
+            <button type="submit">Start</button>
+          </form>
+          {% endif %}
+          <form method="post" action="/tasks/{{ task.id }}/delete" onsubmit="return confirm('Delete task?');">
+            <button type="submit">Delete</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<div class="el-dialog-mask" id="task-modal">
+  <div class="el-dialog">
+    <div class="el-dialog__header">
+      <span class="el-dialog__title">Create Task</span>
+      <button class="el-dialog__close" id="task-modal-close">×</button>
+    </div>
+    <div class="el-dialog__body">
+      <form method="post" action="/tasks" class="form-grid">
+        <label>Name
+          <input name="name" required />
+        </label>
+        <label>Keywords (comma)
+          <input name="keyword" placeholder="关键词1,关键词2" required />
+        </label>
+        <label>Filter Condition
+          <select name="filter_condition">
+            <option value="1">全文检索</option>
+            <option value="2">标题检索</option>
+          </select>
+        </label>
+        <label>Area
+          <select name="area_ids" disabled>
+            <option value="2703" selected>全国</option>
+          </select>
+          <input type="hidden" name="area_ids" value="2703" />
+        </label>
+        <label>Time Option
+          <select name="time_option">
+            <option value="4">全部</option>
+            <option value="1">近7天</option>
+            <option value="2">近一个月</option>
+            <option value="5">近三个月</option>
+            <option value="3">近6个月</option>
+          </select>
+        </label>
+        <label>Search Type
+          <select name="search_type">
+            <option value="1">智能检索</option>
+            <option value="2">精准检索</option>
+          </select>
+        </label>
+        <label>Info Type
+          <select name="info_type">
+            <option value="">全部</option>
+            <option value="1" selected>采购中标</option>
+            <option value="2">工程中标</option>
+            <option value="3">服务中标</option>
+            <option value="4">其他</option>
+          </select>
+        </label>
+        <label>Notice Segment
+          <select name="notice_segment_type">
+            <option value="">全部</option>
+            <option value="11">中标通知</option>
+            <option value="9">开标公示</option>
+            <option value="10">候选人公示</option>
+            <option value="12" selected>合同公告</option>
+            <option value="8">流标公告</option>
+            <option value="7">废标公告</option>
+          </select>
+        </label>
+        <label class="checkbox">
+          <input type="checkbox" name="enabled" checked /> Enabled
+        </label>
+        <button type="submit">Create</button>
+      </form>
+    </div>
+  </div>
+</div>
+
+<script>
+  const modal = document.getElementById('task-modal');
+  const openBtn = document.getElementById('open-task-modal');
+  const closeBtn = document.getElementById('task-modal-close');
+
+  const openModal = () => modal.classList.add('is-open');
+  const closeModal = () => modal.classList.remove('is-open');
+
+  openBtn.addEventListener('click', openModal);
+  closeBtn.addEventListener('click', closeModal);
+  modal.addEventListener('click', (e) => {
+    if (e.target === modal) closeModal();
+  });
+
+  let pollTimer = null;
+  const shouldPollRow = (row) => {
+    const statusCell = row.querySelector('.task-status');
+    if (!statusCell) return false;
+    const status = statusCell.textContent.trim();
+    return status === 'running' || status === 'stopping';
+  };
+  const pollTasks = async () => {
+    const rows = Array.from(document.querySelectorAll('tr[data-task-id]'));
+    const runningRows = rows.filter(shouldPollRow);
+    if (runningRows.length === 0) {
+      pollTimer = null;
+      return;
+    }
+    for (const row of runningRows) {
+      const taskId = row.dataset.taskId;
+      try {
+        const resp = await fetch(`/tasks/${taskId}/status`, { cache: 'no-store' });
+        const data = await resp.json();
+        const statusCell = row.querySelector('.task-status');
+        if (statusCell && data.status) {
+          statusCell.textContent = data.status;
+        }
+      } catch (e) {
+        // ignore
+      }
+    }
+    pollTimer = setTimeout(pollTasks, 2000);
+  };
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && pollTimer) {
+      clearTimeout(pollTimer);
+      pollTimer = null;
+    } else if (!document.hidden && !pollTimer) {
+      pollTimer = setTimeout(pollTasks, 500);
+    }
+  });
+  window.addEventListener('beforeunload', () => {
+    if (pollTimer) {
+      clearTimeout(pollTimer);
+    }
+  });
+  setTimeout(pollTasks, 500);
+</script>
+{% endblock %}

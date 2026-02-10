@@ -1,0 +1,5 @@
+data/
+downloads/
+logs/
+__pycache__/
+*.sqlite3

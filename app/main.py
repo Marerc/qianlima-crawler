@@ -1,0 +1,313 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from fastapi import FastAPI, Request, Form, HTTPException
+from fastapi.responses import RedirectResponse, FileResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+
+from app.db import init_db, get_db, get_setting, set_setting
+from app.services.account import (
+    list_accounts,
+    delete_account,
+    toggle_account,
+    refresh_account,
+    update_account_cookie,
+    update_account_cookie_by_uid_openid,
+    update_account_name,
+    get_account,
+)
+from app.services.tasks import (
+    list_tasks,
+    get_task,
+    create_task,
+    delete_task,
+    toggle_task,
+    upsert_schedule,
+    list_runs,
+    manual_run_task,
+    request_stop,
+    get_task_status,
+)
+from app.services.scheduler import scheduler_start, scheduler_refresh
+from app.services.scan_login import start_scan, get_scan, check_scan, public_scan_payload
+from app.services.downloads import list_downloaded_items, list_downloaded_items_by_task, load_task_search_results
+
+BASE_DIR = Path(__file__).resolve().parent
+QR_DIR = Path('data') / 'qr'
+QR_DIR.mkdir(parents=True, exist_ok=True)
+TEMPLATES = Jinja2Templates(directory=str(BASE_DIR / 'templates'))
+
+app = FastAPI(title='Qianlima Manager')
+app.mount('/static', StaticFiles(directory=str(BASE_DIR / 'static')), name='static')
+app.mount('/qr', StaticFiles(directory=str(QR_DIR)), name='qr')
+
+
+@app.on_event('startup')
+def on_startup() -> None:
+    init_db()
+    scheduler_start()
+    scheduler_refresh()
+
+
+@app.get('/')
+def index() -> RedirectResponse:
+    return RedirectResponse(url='/tasks', status_code=303)
+
+
+@app.get('/accounts')
+def accounts_page(request: Request):
+    with get_db() as conn:
+        accounts = list_accounts(conn)
+    return TEMPLATES.TemplateResponse('accounts.html', {'request': request, 'accounts': accounts})
+
+
+@app.get('/accounts/{account_id}')
+def account_detail_page(request: Request, account_id: int):
+    with get_db() as conn:
+        account = get_account(conn, account_id)
+    return TEMPLATES.TemplateResponse('account_detail.html', {'request': request, 'account': account})
+
+
+@app.post('/accounts/scan/start')
+def accounts_scan_start():
+    scan = start_scan()
+    return RedirectResponse(url=f"/accounts/scan/{scan['session_id']}", status_code=303)
+
+
+@app.get('/accounts/scan/{scan_id}')
+def accounts_scan_page(request: Request, scan_id: str):
+    scan = get_scan(scan_id)
+    if not scan:
+        return RedirectResponse(url='/accounts', status_code=303)
+    return TEMPLATES.TemplateResponse(
+        'scan_login.html',
+        {'request': request, 'scan': public_scan_payload(scan), 'scan_id': scan_id},
+    )
+
+
+@app.get('/accounts/scan/{scan_id}/status')
+def accounts_scan_status(scan_id: str):
+    with get_db() as conn:
+        scan = check_scan(scan_id, conn)
+    return public_scan_payload(scan)
+
+
+@app.post('/accounts/scan/{scan_id}/check')
+def accounts_scan_check(request: Request, scan_id: str):
+    with get_db() as conn:
+        scan = check_scan(scan_id, conn)
+    if scan.get('status') == 'success':
+        scheduler_refresh()
+    return TEMPLATES.TemplateResponse('scan_login.html', {'request': request, 'scan': scan, 'scan_id': scan_id})
+
+
+@app.post('/accounts/{account_id}/toggle')
+def accounts_toggle(account_id: int):
+    with get_db() as conn:
+        toggle_account(conn, account_id)
+    scheduler_refresh()
+    return RedirectResponse(url='/accounts', status_code=303)
+
+
+@app.post('/accounts/{account_id}/delete')
+def accounts_delete(account_id: int):
+    with get_db() as conn:
+        delete_account(conn, account_id)
+    scheduler_refresh()
+    return RedirectResponse(url='/accounts', status_code=303)
+
+
+@app.post('/accounts/{account_id}/refresh')
+def accounts_refresh(account_id: int):
+    with get_db() as conn:
+        refresh_account(conn, account_id)
+    return RedirectResponse(url='/accounts', status_code=303)
+
+
+@app.post('/accounts/{account_id}/cookie')
+def accounts_update_cookie(account_id: int):
+    with get_db() as conn:
+        update_account_cookie_by_uid_openid(conn, account_id)
+    return RedirectResponse(url='/accounts', status_code=303)
+
+
+@app.post('/accounts/{account_id}/cookie_raw')
+def accounts_update_cookie_raw(account_id: int, cookie: str = Form(...)):
+    cookie = cookie.strip()
+    with get_db() as conn:
+        update_account_cookie(conn, account_id, cookie)
+    return RedirectResponse(url=f'/accounts/{account_id}', status_code=303)
+
+
+@app.post('/accounts/{account_id}/name')
+def accounts_update_name(account_id: int, name: str = Form(...)):
+    with get_db() as conn:
+        update_account_name(conn, account_id, name)
+    return RedirectResponse(url='/accounts', status_code=303)
+
+
+@app.get('/tasks')
+def tasks_page(request: Request):
+    with get_db() as conn:
+        tasks = list_tasks(conn)
+    return TEMPLATES.TemplateResponse('tasks.html', {'request': request, 'tasks': tasks})
+
+
+@app.get('/settings')
+def settings_page(request: Request):
+    with get_db() as conn:
+        settings = {
+            'log_dir': get_setting(conn, 'log_dir', 'logs'),
+            'download_dir': get_setting(conn, 'download_dir', 'downloads'),
+            'daily_limit': get_setting(conn, 'daily_limit', '30'),
+        }
+    return TEMPLATES.TemplateResponse('settings.html', {'request': request, 'settings': settings})
+
+
+@app.get('/downloads')
+def downloads_page(request: Request):
+    items = list_downloaded_items()
+    return TEMPLATES.TemplateResponse('downloads.html', {'request': request, 'items': items})
+
+
+@app.get('/files/{file_path:path}')
+def files_view(file_path: str):
+    with get_db() as conn:
+        download_root = get_setting(conn, 'download_dir', 'downloads')
+    root = Path(download_root).expanduser().resolve()
+    target = (root / file_path).resolve()
+    if not str(target).startswith(str(root)):
+        raise HTTPException(status_code=404, detail='Not found')
+    if not target.exists():
+        raise HTTPException(status_code=404, detail='Not found')
+    return FileResponse(target)
+
+
+@app.post('/tasks')
+def tasks_create(
+    name: str = Form(...),
+    keyword: str = Form(...),
+    filter_condition: int = Form(1),
+    area_ids: str = Form('2703'),
+    time_option: int = Form(4),
+    search_type: int = Form(1),
+    info_type: str = Form(''),
+    notice_segment_type: str = Form(''),
+    enabled: bool = Form(False),
+):
+    keyword = keyword.replace('，', ',')
+    area_ids_str = area_ids or '2703'
+    info_type_str = info_type
+    notice_str = notice_segment_type
+    with get_db() as conn:
+        create_task(
+            conn,
+            name=name,
+            keyword=keyword,
+            filter_condition=filter_condition,
+            area_ids=area_ids_str,
+            time_option=time_option,
+            search_type=search_type,
+            info_type=info_type_str,
+            notice_segment_type=notice_str,
+            page_size=30,
+            download_dir='',
+            enabled=enabled,
+        )
+    scheduler_refresh()
+    return RedirectResponse(url='/tasks', status_code=303)
+
+
+@app.get('/tasks/{task_id}')
+def task_detail_page(request: Request, task_id: int):
+    with get_db() as conn:
+        task = get_task(conn, task_id)
+        runs = list_runs(conn, task_id, limit=20)
+    page = int(request.query_params.get('page', '1') or 1)
+    page = max(page, 1)
+    search_results = {'items': [], 'total': 0, 'page': page, 'page_size': 30}
+    downloaded_items = []
+    if task:
+        search_results = load_task_search_results(task_id, page=page, page_size=30)
+        downloaded_items = list_downloaded_items_by_task(task_id)
+    return TEMPLATES.TemplateResponse(
+        'task_detail.html',
+        {
+            'request': request,
+            'task': task,
+            'runs': runs,
+            'search_results': search_results,
+            'downloaded_items': downloaded_items,
+        },
+    )
+
+
+@app.post('/tasks/{task_id}/toggle')
+def task_toggle(task_id: int):
+    with get_db() as conn:
+        toggle_task(conn, task_id)
+    scheduler_refresh()
+    return RedirectResponse(url='/tasks', status_code=303)
+
+
+@app.post('/tasks/{task_id}/delete')
+def task_delete(task_id: int):
+    with get_db() as conn:
+        delete_task(conn, task_id)
+    scheduler_refresh()
+    return RedirectResponse(url='/tasks', status_code=303)
+
+
+@app.post('/tasks/{task_id}/run')
+def task_run(task_id: int):
+    manual_run_task(task_id)
+    return RedirectResponse(url=f'/tasks/{task_id}', status_code=303)
+
+
+@app.post('/tasks/{task_id}/stop')
+def task_stop(task_id: int):
+    with get_db() as conn:
+        request_stop(conn, task_id)
+    return RedirectResponse(url=f'/tasks/{task_id}', status_code=303)
+
+
+@app.get('/tasks/{task_id}/status')
+def task_status(task_id: int):
+    with get_db() as conn:
+        return get_task_status(conn, task_id)
+
+
+@app.post('/tasks/{task_id}/schedule')
+def task_schedule(
+    task_id: int,
+    kind: str = Form(...),
+    cron_expr: str = Form(''),
+    interval_seconds: int = Form(0),
+    enabled: bool = Form(False),
+):
+    with get_db() as conn:
+        upsert_schedule(
+            conn,
+            task_id=task_id,
+            kind=kind,
+            cron_expr=cron_expr,
+            interval_seconds=interval_seconds,
+            enabled=enabled,
+        )
+    scheduler_refresh()
+    return RedirectResponse(url=f'/tasks/{task_id}', status_code=303)
+
+
+@app.post('/settings')
+def update_settings(
+    log_dir: str = Form('logs'),
+    download_dir: str = Form('downloads'),
+    daily_limit: int = Form(30),
+):
+    with get_db() as conn:
+        set_setting(conn, 'log_dir', log_dir)
+        set_setting(conn, 'download_dir', download_dir)
+        set_setting(conn, 'daily_limit', str(daily_limit))
+    return RedirectResponse(url='/tasks', status_code=303)

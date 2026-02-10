@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="panel">
+  <h2>Account Detail</h2>
+  {% if not account %}
+    <p>Account not found.</p>
+    <a class="link" href="/accounts">返回</a>
+  {% else %}
+    <div class="detail">
+      <div><strong>ID:</strong> {{ account.id }}</div>
+      <div>
+        <strong>Name:</strong>
+        <form method="post" action="/accounts/{{ account.id }}/name" class="inline">
+          <input name="name" value="{{ account.name }}" />
+          <button type="submit">保存</button>
+        </form>
+      </div>
+      <div><strong>UID:</strong> {{ account.uid }}</div>
+      <div><strong>OpenID:</strong> {{ account.openid }}</div>
+      <div><strong>Enabled:</strong> {{ 'Yes' if account.enabled else 'No' }}</div>
+      <div>
+        <strong>Cookies:</strong>
+        <form method="post" action="/accounts/{{ account.id }}/cookie_raw" class="form-grid">
+          <textarea name="cookie" rows="4">{{ account.cookie or '' }}</textarea>
+          <button type="submit">保存Cookies</button>
+        </form>
+      </div>
+      <div><strong>Cookies Expiry:</strong> {{ account.token_expiry }}</div>
+      <div><strong>Daily Used:</strong> {{ account.daily_used or 0 }}</div>
+    </div>
+    <div class="inline" style="margin-top: 12px;">
+      <form method="post" action="/accounts/{{ account.id }}/refresh" class="inline">
+        <button type="submit">Refresh</button>
+      </form>
+      <form method="post" action="/accounts/{{ account.id }}/toggle" class="inline">
+        <button type="submit">{{ 'Disable' if account.enabled else 'Enable' }}</button>
+      </form>
+      <form method="post" action="/accounts/{{ account.id }}/delete" class="inline" onsubmit="return confirm('Delete account?');">
+        <button type="submit">Delete</button>
+      </form>
+      <a class="link" href="/accounts">返回列表</a>
+    </div>
+  {% endif %}
+</section>
+{% endblock %}

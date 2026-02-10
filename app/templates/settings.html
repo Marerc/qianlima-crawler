@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="panel">
+  <h2>Settings</h2>
+  <form method="post" action="/settings" class="settings-grid">
+    <div class="settings-row">
+      <label>Log Dir</label>
+      <input name="log_dir" value="{{ settings.log_dir }}" />
+    </div>
+    <div class="settings-row">
+      <label>Download Dir</label>
+      <input name="download_dir" value="{{ settings.download_dir }}" />
+    </div>
+    <div class="settings-row">
+      <label>Account Daily Limit</label>
+      <input name="daily_limit" type="number" value="{{ settings.daily_limit }}" />
+    </div>
+    <div class="settings-row">
+      <span></span>
+      <button type="submit">Save</button>
+    </div>
+  </form>
+</section>
+{% endblock %}

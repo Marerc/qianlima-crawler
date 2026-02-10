@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="panel">
+  <h2>Scan Login</h2>
+  <form method="post" action="/accounts/scan/start">
+    <button type="submit">扫码添加账号</button>
+  </form>
+  <p class="note">扫码登录完成，系统会自动保存信息，后续可以调用帐号信息</p>
+</section>
+
+<section class="panel">
+  <h2>Account List</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>ID</th>
+        <th>Name</th>
+        <th>UID</th>
+        <th>OpenID</th>
+        <th>Cookies Expiry</th>
+        <th>Daily Used</th>
+        <th>Enabled</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for acc in accounts %}
+      <tr>
+        <td><a class="link" href="/accounts/{{ acc.id }}">{{ acc.id }}</a></td>
+        <td class="editable-name" data-account-id="{{ acc.id }}"><a class="link" href="/accounts/{{ acc.id }}">{{ acc.name }}</a></td>
+        <td class="truncate">{{ acc.masked_uid }}</td>
+        <td class="truncate">{{ acc.masked_openid }}</td>
+        <td>{{ acc.token_expiry }}</td>
+        <td>{{ acc.daily_used or 0 }}</td>
+        <td>
+          <form method="post" action="/accounts/{{ acc.id }}/toggle" class="inline">
+            <button type="submit" class="toggle {{ 'on' if acc.enabled else 'off' }}">
+              {{ '' if acc.enabled else '' }}
+            </button>
+          </form>
+        </td>
+        <td>
+          <form method="post" action="/accounts/{{ acc.id }}/refresh" class="inline">
+            <button type="submit">Refresh</button>
+          </form>
+          <form method="post" action="/accounts/{{ acc.id }}/delete" class="inline" onsubmit="return confirm('Delete account?');">
+            <button type="submit">Delete</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<script>
+  document.querySelectorAll('.editable-name').forEach((cell) => {
+    cell.addEventListener('dblclick', () => {
+      const accountId = cell.dataset.accountId;
+      const current = cell.textContent.trim();
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.value = current;
+      input.className = 'name-input';
+      cell.textContent = '';
+      cell.appendChild(input);
+      input.focus();
+
+      const submit = () => {
+        const formData = new FormData();
+        formData.append('name', input.value.trim());
+        fetch(`/accounts/${accountId}/name`, { method: 'POST', body: formData })
+          .then(() => window.location.reload());
+      };
+
+      input.addEventListener('blur', submit);
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          submit();
+        }
+      });
+    });
+  });
+</script>
+{% endblock %}
